@@ -31,10 +31,23 @@ object HtmlOracle {
 
     fun render(markdown: String): String = renderer.render(parser.parse(markdown))
 
+    /**
+     * What a reader sees, as HTML. Two runs of one inline style that touch are joined:
+     * `<em>a</em><em>b</em>` looks exactly like `<em>ab</em>`, and the editor holds the two
+     * as one run, so it writes one pair of markers where the file had two.
+     */
+    fun meaning(markdown: String): String {
+        var html = render(markdown)
+        for (seam in JOINED_RUNS) html = html.replace(seam, "")
+        return html
+    }
+
     /** Null when the oracle itself cannot read one of the texts. */
     fun sameMeaning(original: String, saved: String): Boolean? = try {
-        render(original) == render(saved)
+        meaning(original) == meaning(saved)
     } catch (t: Throwable) {
         null
     }
+
+    private val JOINED_RUNS = listOf("</em><em>", "</strong><strong>", "</del><del>")
 }

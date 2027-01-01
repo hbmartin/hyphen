@@ -4,6 +4,7 @@ import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.model.SpanOrigin
 import com.denser.hyphen.state.HyphenTextState
+import com.denser.hyphen.state.SaveCheck
 import com.denser.hyphen.testing.Edit
 import com.denser.hyphen.testing.EditorDriver
 import com.denser.hyphen.testing.StyleName
@@ -223,5 +224,54 @@ class MarkerPlacementTest {
         val driver = EditorDriver("- one\n- two\n")
         driver.apply(Edit.ToggleStyle(0, 11, StyleName.Bold))
         assertEquals("- **one**\n- **two**\n", driver.state.toMarkdown())
+    }
+
+    // ---- code and the styles around it ----------------------------------------------
+
+    private fun code(start: Int, end: Int) = MarkupStyleRange(MarkupStyle.InlineCode, start, end)
+    private fun boldOver(start: Int, end: Int) = MarkupStyleRange(MarkupStyle.Bold, start, end)
+
+    @Test
+    fun codeIsCutWhereAnotherStyleStartsAndEndsInsideIt() {
+        val text = "code with bold inside"
+        val spans = listOf(code(0, 21), boldOver(10, 14))
+        assertEquals("`code with `**`bold`**` inside`", MarkdownSerializer.serialize(text, spans))
+    }
+
+    @Test
+    fun codeGoesInsideAStyleOverTheSameText() {
+        // Whichever comes first in the list: stars inside backticks would be two stars.
+        assertEquals("**`x`**", MarkdownSerializer.serialize("x", listOf(code(0, 1), boldOver(0, 1))))
+        assertEquals("**`x`**", MarkdownSerializer.serialize("x", listOf(boldOver(0, 1), code(0, 1))))
+    }
+
+    @Test
+    fun aStyleThatCrossesOneEndOfCodeCutsItOnce() {
+        assertEquals("**ab`cd`**`ef`", MarkdownSerializer.serialize("abcdef", listOf(boldOver(0, 4), code(2, 6))))
+        assertEquals("`ab`**`cd`ef**", MarkdownSerializer.serialize("abcdef", listOf(code(0, 4), boldOver(2, 6))))
+    }
+
+    @Test
+    fun aStyleAroundAllOfTheCodeDoesNotCutIt() {
+        assertEquals("**a `b` c**", MarkdownSerializer.serialize("a b c", listOf(boldOver(0, 5), code(2, 3))))
+        assertEquals("**`abc`**", MarkdownSerializer.serialize("abc", listOf(boldOver(0, 3), code(0, 3))))
+    }
+
+    @Test
+    fun aFileWithStyledCodeInsideCodeIsRewrittenAsItWas() {
+        val source = "please add  `add_gtest(`**`your_unittest`**` `**`your_unittest_unittest.cc`**` )`\n"
+        val state = HyphenTextState(source)
+        assertEquals("please add  add_gtest(your_unittest your_unittest_unittest.cc )\n", state.text)
+        assertEquals(source, state.toMarkdownRewritingEveryBlock())
+    }
+
+    @Test
+    fun boldAppliedToPartOfACodeSpanIsSavedAndReadBack() {
+        val driver = EditorDriver("`code with bold inside`\n")
+        driver.apply(Edit.ToggleStyle(10, 14, StyleName.Bold))
+        val saved = driver.state.toMarkdown()
+        assertEquals(SaveCheck.Matches, driver.state.checkSave())
+        val reopened = HyphenTextState(saved)
+        assertEquals(driver.state.text, reopened.text)
     }
 }

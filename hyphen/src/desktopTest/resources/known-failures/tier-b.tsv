@@ -1,29 +1,27 @@
 # input	rule	mode	kind	hash	status	note
 # status is todo (a fault to fix) or accepted (looked at and agreed). See docs/testing.md.
-cmark-tests#0	OpenSaveIdentical	Forced	same-meaning	bdeeb4445b95	todo
-cmark-tests#119	OpenSaveIdentical	Forced	same-meaning	bdeeb4445b95	todo
-flexmark-specs#1061	OpenSaveIdentical	Forced	different-meaning	7c79968282a7	todo
-flexmark-specs#132	OpenSaveIdentical	Forced	different-meaning	c57f819e54a1	todo
-flexmark-specs#141	OpenSaveIdentical	Forced	different-meaning	3d9c26e87707	todo
-markdown-rs-gfm-task-list-item#6	OpenSaveIdentical	Forced	same-meaning	ec401091c4a3	todo
-math-micromark-extension-math#12	OpenSaveIdentical	Forced	same-meaning	89d832126def	todo
-math-micromark-extension-math#44	OpenSaveIdentical	Forced	same-meaning	89d832126def	todo
-math-realworld#50	OpenSaveIdentical	Forced	different-meaning	a22010aec7a5	todo
-math-realworld#58	OpenSaveIdentical	Forced	different-meaning	87268c5adfc1	todo
-mdast-util-to-markdown#62	OpenSaveIdentical	Forced	different-meaning	8952605aa166	todo
-mdast-util-to-markdown#63	OpenSaveIdentical	Forced	different-meaning	a40b75aa3cd5	todo
-mdast-util-to-markdown#63	SaveReopenSaveStable	Forced	second-save	a40b75aa3cd5	todo
-micromark-misc#3	OpenSaveIdentical	Forced	same-meaning	c7aab269c122	todo
-pathological#46	OpenSaveIdentical	Forced	same-meaning	7cfd5614e29a	todo
-regressions#247	OpenSaveIdentical	Forced	same-meaning	9c59ede0b60c	todo
-regressions#248	OpenSaveIdentical	Forced	same-meaning	9c59ede0b60c	todo
-regressions#269	OpenSaveIdentical	Forced	same-meaning	4fb2ab4744a5	todo
-regressions#271	OpenSaveIdentical	Forced	same-meaning	c90602d764ca	todo
-regressions#340	OpenSaveIdentical	Forced	same-meaning	6e243afd0228	todo
-satteri-fuzz-regressions#272	OpenSaveIdentical	Forced	different-meaning	60ad94ffe67c	todo
-satteri-fuzz-regressions#273	OpenSaveIdentical	Forced	different-meaning	9568afa56045	todo
-satteri-fuzz-regressions#274	OpenSaveIdentical	Forced	different-meaning	91d34258549b	todo
-satteri-fuzz-regressions#351	OpenSaveIdentical	Forced	same-meaning	06adb44291f3	todo
-satteri-fuzz-regressions#352	OpenSaveIdentical	Forced	same-meaning	d3fc131a99c8	todo
-satteri-mdast#125	OpenSaveIdentical	Forced	same-meaning	39fdb98d937e	todo
-satteri-mdast#129	OpenSaveIdentical	Forced	same-meaning	f97e6119c9d3	todo
+cmark-tests#0	OpenSaveIdentical	Forced	same-meaning	bdeeb4445b95	accepted	a block that mixes line endings is rewritten with the file's main one
+cmark-tests#119	OpenSaveIdentical	Forced	same-meaning	bdeeb4445b95	accepted	a block that mixes line endings is rewritten with the file's main one
+flexmark-specs#1061	OpenSaveIdentical	Forced	different-meaning	7c79968282a7	todo	a run of four tildes is read as two strikethrough markers; phase 4 tilde rule
+markdown-rs-gfm-task-list-item#6	OpenSaveIdentical	Forced	same-meaning	ec401091c4a3	accepted	a block that mixes line endings is rewritten with the file's main one
+math-micromark-extension-math#12	OpenSaveIdentical	Forced	same-meaning	89d832126def	accepted	a block that mixes line endings is rewritten with the file's main one
+math-micromark-extension-math#44	OpenSaveIdentical	Forced	same-meaning	89d832126def	accepted	a block that mixes line endings is rewritten with the file's main one
+math-realworld#50	OpenSaveIdentical	Forced	different-meaning	a22010aec7a5	todo	math is read as emphasis until phase 4 keeps it as source
+math-realworld#58	OpenSaveIdentical	Forced	same-meaning	87268c5adfc1	todo	math is read as emphasis until phase 4 keeps it as source
+mdast-util-to-markdown#62	OpenSaveIdentical	Forced	different-meaning	8952605aa166	todo	emphasis markers packed against each other; the save guard reports the block
+mdast-util-to-markdown#63	OpenSaveIdentical	Forced	different-meaning	a40b75aa3cd5	todo	emphasis markers packed against each other; the save guard reports the block
+mdast-util-to-markdown#63	SaveReopenSaveStable	Forced	second-save	a40b75aa3cd5	todo	emphasis markers packed against each other; the save guard reports the block
+micromark-misc#3	OpenSaveIdentical	Forced	same-meaning	c7aab269c122	accepted	a block that mixes line endings is rewritten with the file's main one
+pathological#46	OpenSaveIdentical	Forced	same-meaning	7cfd5614e29a	accepted	a block that mixes line endings is rewritten with the file's main one
+regressions#247	OpenSaveIdentical	Forced	same-meaning	9c59ede0b60c	accepted	a block that mixes line endings is rewritten with the file's main one
+regressions#248	OpenSaveIdentical	Forced	same-meaning	9c59ede0b60c	accepted	a block that mixes line endings is rewritten with the file's main one
+regressions#269	OpenSaveIdentical	Forced	same-meaning	4fb2ab4744a5	accepted	a block that mixes line endings is rewritten with the file's main one
+regressions#271	OpenSaveIdentical	Forced	same-meaning	c90602d764ca	accepted	a block that mixes line endings is rewritten with the file's main one
+regressions#340	OpenSaveIdentical	Forced	same-meaning	6e243afd0228	accepted	a block that mixes line endings is rewritten with the file's main one
+satteri-fuzz-regressions#272	OpenSaveIdentical	Forced	same-meaning	60ad94ffe67c	accepted	two runs of one style that touch are written as one run
+satteri-fuzz-regressions#273	OpenSaveIdentical	Forced	same-meaning	9568afa56045	accepted	two runs of one style that touch are written as one run
+satteri-fuzz-regressions#274	OpenSaveIdentical	Forced	same-meaning	91d34258549b	accepted	two runs of one style that touch are written as one run
+satteri-fuzz-regressions#351	OpenSaveIdentical	Forced	same-meaning	06adb44291f3	accepted	a block that mixes line endings is rewritten with the file's main one
+satteri-fuzz-regressions#352	OpenSaveIdentical	Forced	same-meaning	d3fc131a99c8	accepted	a block that mixes line endings is rewritten with the file's main one
+satteri-mdast#125	OpenSaveIdentical	Forced	same-meaning	39fdb98d937e	accepted	a block that mixes line endings is rewritten with the file's main one
+satteri-mdast#129	OpenSaveIdentical	Forced	same-meaning	f97e6119c9d3	accepted	a block that mixes line endings is rewritten with the file's main one

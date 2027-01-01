@@ -14,10 +14,7 @@ object MarkdownSerializer {
         val spanEnd: Int,
         /** The span's place in the list. */
         val order: Int,
-        /**
-         * 0 for a heading, whose markers go outside all others; 2 for the backslash of an
-         * escape, which goes right before its character; otherwise 1.
-         */
+        /** How far in the markers go where several meet: one of the `RANK_` values. */
         val rank: Int,
     )
 
@@ -172,7 +169,7 @@ object MarkdownSerializer {
             val ranges = literal ?: LiteralRanges(spans).also { literal = it }
             // Inside code and raw blocks a backslash is a backslash.
             if (ranges.holds(at)) return
-            insertions.add(Insertion(at, "\\", isClosing = false, at, at + 1, Int.MAX_VALUE, rank = 2))
+            insertions.add(Insertion(at, "\\", isClosing = false, at, at + 1, Int.MAX_VALUE, RANK_ESCAPE))
         }
 
         if (alsoEscape != null) for (at in alsoEscape) escape(at)
@@ -187,25 +184,54 @@ object MarkdownSerializer {
                 }
                 continue
             }
-            val rank = if (span.style in StyleSets.allHeadings) 0 else 1
-            if (placement == Placement.AsStyled || !needsPieces(span.style, text, safeSpanStart, safeSpanEnd)) {
-                val markers = markersFor(span, text, safeSpanStart, safeSpanEnd, choice) ?: continue
-                insertions.add(Insertion(span.start, markers.open, isClosing = false, span.start, span.end, order, rank))
-                if (markers.close.isNotEmpty()) {
-                    insertions.add(Insertion(span.end, markers.close, isClosing = true, span.start, span.end, order, rank))
-                }
-                continue
+            val rank = when {
+                span.style in StyleSets.allHeadings -> RANK_HEADING
+                span.style is MarkupStyle.InlineCode -> RANK_CODE
+                else -> RANK_STYLE
             }
-            val lineStyles = lines ?: LineStyles(spans).also { lines = it }
-            val everyLine = placement == Placement.EveryLine
-            forEachPiece(span.style, text, safeSpanStart, safeSpanEnd, everyLine, lineStyles) { pieceStart, pieceEnd ->
-                val markers = markersFor(span, text, pieceStart, pieceEnd, choice)
-                if (markers != null) {
-                    insertions.add(Insertion(pieceStart, markers.open, isClosing = false, pieceStart, pieceEnd, order, rank))
+
+            /** Adds the markers of the part of the span from [from] to [to]. */
+            fun place(from: Int, to: Int, whole: Boolean) {
+                if (placement == Placement.AsStyled || !needsPieces(span.style, text, from, to)) {
+                    val markers = markersFor(span, text, from, to, choice) ?: return
+                    val at = if (whole) span.start else from
+                    val until = if (whole) span.end else to
+                    insertions.add(Insertion(at, markers.open, isClosing = false, at, until, order, rank))
                     if (markers.close.isNotEmpty()) {
-                        insertions.add(Insertion(pieceEnd, markers.close, isClosing = true, pieceStart, pieceEnd, order, rank))
+                        insertions.add(Insertion(until, markers.close, isClosing = true, at, until, order, rank))
+                    }
+                    return
+                }
+                val lineStyles = lines ?: LineStyles(spans).also { lines = it }
+                val everyLine = placement == Placement.EveryLine
+                forEachPiece(span.style, text, from, to, everyLine, lineStyles) { pieceStart, pieceEnd ->
+                    val markers = markersFor(span, text, pieceStart, pieceEnd, choice)
+                    if (markers != null) {
+                        insertions.add(Insertion(pieceStart, markers.open, isClosing = false, pieceStart, pieceEnd, order, rank))
+                        if (markers.close.isNotEmpty()) {
+                            insertions.add(Insertion(pieceEnd, markers.close, isClosing = true, pieceStart, pieceEnd, order, rank))
+                        }
                     }
                 }
+            }
+
+            // Nothing inside code is read as a marker, so another style cannot start or
+            // end inside a code span: the code is written as one span on each side of
+            // that place, as in `a `**`b`**` c`.
+            val cuts = if (span.style is MarkupStyle.InlineCode && placement != Placement.AsStyled) {
+                edgesOfOtherStylesInside(spans, safeSpanStart, safeSpanEnd)
+            } else {
+                null
+            }
+            if (cuts == null) {
+                place(safeSpanStart, safeSpanEnd, whole = true)
+            } else {
+                var from = safeSpanStart
+                for (cut in cuts) {
+                    place(from, cut, whole = false)
+                    from = cut
+                }
+                place(from, safeSpanEnd, whole = false)
             }
         }
 
@@ -263,6 +289,33 @@ object MarkdownSerializer {
     }
 
     private val NO_PLACES = IntArray(0)
+
+    /** A heading's markers go outside all others: they belong to the line. */
+    private const val RANK_HEADING = 0
+    private const val RANK_STYLE = 1
+
+    /** Code goes inside every other style: `**` inside backticks would be two stars. */
+    private const val RANK_CODE = 2
+
+    /** The backslash of an escape goes right before its character. */
+    private const val RANK_ESCAPE = 3
+
+    /**
+     * The places strictly between [start] and [end] where a style with markers of its own
+     * starts or ends, in rising order, or `null` when there are none.
+     */
+    private fun edgesOfOtherStylesInside(spans: List<MarkupStyleRange>, start: Int, end: Int): IntArray? {
+        var edges: MutableList<Int>? = null
+        for (other in spans) {
+            val style = other.style
+            if (style !in StyleSets.nestable && style !is MarkupStyle.Underline && style !is MarkupStyle.Link) continue
+            if (other.start >= other.end) continue
+            if (other.start in (start + 1) until end) (edges ?: mutableListOf<Int>().also { edges = it }).add(other.start)
+            if (other.end in (start + 1) until end) (edges ?: mutableListOf<Int>().also { edges = it }).add(other.end)
+        }
+        val found = edges ?: return null
+        return found.distinct().sorted().toIntArray()
+    }
 
     /** The text of code spans and raw blocks, where nothing is escaped. */
     private class LiteralRanges(spans: List<MarkupStyleRange>) {

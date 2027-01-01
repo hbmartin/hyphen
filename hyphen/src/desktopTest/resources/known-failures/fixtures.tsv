@@ -1,4 +1,4 @@
 # input	rule	mode	kind	hash	status	note
 # status is todo (a fault to fix) or accepted (looked at and agreed). See docs/testing.md.
-escaped/mixed-endings	OpenSaveIdentical	Forced	same-meaning	c06287da3426	todo
-escaped/trailing-cr	OpenSaveIdentical	Forced	same-meaning	35e20536b35f	todo
+escaped/mixed-endings	OpenSaveIdentical	Forced	same-meaning	c06287da3426	accepted	a block that mixes line endings is rewritten with the file's main one
+escaped/trailing-cr	OpenSaveIdentical	Forced	same-meaning	35e20536b35f	accepted	a block that mixes line endings is rewritten with the file's main one
