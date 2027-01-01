@@ -447,6 +447,45 @@ class HyphenTextState(
         return MarkdownProcessor.Escapes.shielding(sorted)
     }
 
+    /**
+     * The raw blocks of [spans] as start and end pairs in the text after a change of
+     * [lengthDifference] characters at [changeStart].
+     */
+    private fun rawStretchesAfterChange(
+        spans: List<MarkupStyleRange>,
+        changeStart: Int,
+        lengthDifference: Int,
+        newLength: Int,
+    ): IntArray {
+        var stretches: MutableList<Int>? = null
+        for (span in spans) {
+            if (span.style !is MarkupStyle.Passthrough) continue
+            fun moved(place: Int) =
+                (if (place <= changeStart) place else maxOf(changeStart, place + lengthDifference)).coerceIn(0, newLength)
+            val start = moved(span.start)
+            val end = moved(span.end)
+            if (start >= end) continue
+            val list = stretches ?: mutableListOf<Int>().also { stretches = it }
+            list.add(start)
+            list.add(end)
+        }
+        val found = stretches ?: return NO_STRETCHES
+        // Pairs in rising order, joined where they touch or overlap.
+        val order = (0 until found.size / 2).sortedBy { found[it * 2] }
+        val joined = ArrayList<Int>(found.size)
+        for (index in order) {
+            val start = found[index * 2]
+            val end = found[index * 2 + 1]
+            if (joined.isNotEmpty() && start <= joined[joined.size - 1]) {
+                if (end > joined[joined.size - 1]) joined[joined.size - 1] = end
+            } else {
+                joined.add(start)
+                joined.add(end)
+            }
+        }
+        return joined.toIntArray()
+    }
+
     /** Brings the ledger up to date with the text, marking what changed since it last was. */
     private fun syncLedger() {
         ledger = ledger.synced(textFieldState.text)
@@ -770,10 +809,16 @@ class HyphenTextState(
                 newText,
             )
         }
+        // Text that was in a raw block is source: if this edit lets it out, a backslash
+        // in it is an escape, as it would be in the file.
+        val wasRaw = rawStretchesAfterChange(safeSpans, changeOrigin, rawLengthDifference, newText.length)
         val markdownResult = readMarkdown {
-            MarkdownProcessor.processIncremental(newText, cursorPosition, triggerConfigs, parseRange, shield)
+            MarkdownProcessor.processIncremental(
+                newText, cursorPosition, triggerConfigs, parseRange, shield.readingSource(wasRaw),
+            )
         }
         var updatedSpans: List<MarkupStyleRange>
+        var newRawBlocks: List<MarkupStyleRange> = emptyList()
 
         if (markdownResult != null) {
             val rangeEnd = if (parseRange != null) {
@@ -811,12 +856,26 @@ class HyphenTextState(
                 SpanManager.shiftSpans(shiftedToNewText, shiftPoint, parseDelta)
             }
 
-            val suppressingRanges = markdownResult.newSpans.filter {
-                it.style is MarkupStyle.InlineCode || it.style is MarkupStyle.Passthrough
-            }
+            val suppressingRanges = markdownResult.newSpans.filter { it.style is MarkupStyle.InlineCode }
             if (suppressingRanges.isNotEmpty()) {
                 baseSpans = SmartParseRange.suppressInlineStylesInRanges(baseSpans, suppressingRanges)
             }
+            // A style the typed text got from a pending toggle does not go into raw text.
+            // Styles that were there before and are now under a raw block are dealt with
+            // at the end: their markers are written into the text.
+            val rawRanges = markdownResult.newSpans.filter { it.style is MarkupStyle.Passthrough }
+            if (rawLengthDifference > 0 && rawRanges.isNotEmpty()) {
+                val mapper = if (markdownResult.rawDeletions.isNotEmpty()) {
+                    MarkdownProcessor.DeletionMapper(markdownResult.rawDeletions)
+                } else null
+                val typedStart = mapper?.map(changeOrigin, cleanLen) ?: changeOrigin
+                val typedEnd = mapper?.map(changeOrigin + rawLengthDifference, cleanLen) ?: (changeOrigin + rawLengthDifference)
+                baseSpans = baseSpans.filterNot { span ->
+                    hasMarkers(span.style) && span.start >= typedStart && span.end <= typedEnd &&
+                        rawRanges.any { raw -> span.start >= raw.start && span.end <= raw.end }
+                }
+            }
+            newRawBlocks = rawRanges
 
             val inlineBaseSpans = baseSpans.filterNot { BlockStyleManager.isBlockStyle(it.style) }
 
@@ -983,7 +1042,125 @@ class HyphenTextState(
             }
         }
 
-        replaceSpans(SpanManager.consolidateSpans(finalSpans))
+        val settled = SpanManager.consolidateSpans(finalSpans)
+        replaceSpans(if (newRawBlocks.isEmpty()) settled else writeSwallowedStylesAsSource(buffer, settled, newRawBlocks))
+    }
+
+    /** True for a link whose text is its own address, which needs no markers to be a link. */
+    private fun isBareAddress(span: MarkupStyleRange): Boolean {
+        val url = (span.style as? MarkupStyle.Link)?.url ?: return false
+        val current = textFieldState.text
+        return MarkdownSerializer.isBareAutolinkUrl(url) && span.end <= current.length &&
+            span.end - span.start == url.length && current.regionMatches(span.start, url, 0, url.length)
+    }
+
+    /** True for a style that is written with markers of its own around or before its text. */
+    private fun hasMarkers(style: MarkupStyle): Boolean =
+        style !is MarkupStyle.Passthrough && !BlockStyleManager.isBlockStyle(style) &&
+            !(style is MarkupStyle.Mention && style.id.isEmpty())
+
+    /**
+     * Turns the styled text that an edit put under a raw block into its source.
+     *
+     * A raw block shows source. When typing three backticks opens a code fence, everything
+     * below it is inside the fence until the fence is closed, and in the file that text
+     * still has its markers: `**bold**`, `[link](address)`, `# Heading`. So the markers of
+     * every style now under one of [rawBlocks] are written into the text, and the styles
+     * are taken off. The file below the edit is then what it was, and when the fence is
+     * closed or removed the text is read again and the styles come back.
+     *
+     * A style that reaches around a raw stretch inside one line (bold around an image)
+     * stays as it is.
+     *
+     * @return [spans] for the text as it is now in [buffer].
+     */
+    private fun writeSwallowedStylesAsSource(
+        buffer: TextFieldBuffer,
+        spans: List<MarkupStyleRange>,
+        rawBlocks: List<MarkupStyleRange>,
+    ): List<MarkupStyleRange> {
+        var current = spans
+        var changed = false
+        for (raw in rawBlocks.sortedByDescending { it.start }) {
+            val block = current.firstOrNull { it == raw } ?: continue
+            val text = buffer.asCharSequence()
+            if (block.end > text.length) continue
+            val insideALine = !containsChar(text, '\n', block.start, block.end)
+            val inner = current.filter { span ->
+                span !== block && hasMarkers(span.style) && span.start < block.end && span.end > block.start &&
+                    !(insideALine && span.start <= block.start && span.end >= block.end)
+            }
+            if (inner.isEmpty()) continue
+
+            // Whole lines, from the first styled one to the last, and never past the block.
+            val firstStyled = inner.minOf { it.start }.coerceAtLeast(block.start)
+            val lastStyled = inner.maxOf { it.end }.coerceAtMost(block.end)
+            val from = BlockStyleManager.lineStartAt(text, firstStyled).coerceAtLeast(block.start)
+            val to = BlockStyleManager.lineEndAt(text, BlockStyleManager.lineStartAt(text, (lastStyled - 1).coerceAtLeast(from)))
+                .coerceIn(lastStyled, block.end)
+            val local = text.substring(from, to)
+            val localSpans = inner.mapNotNull { span ->
+                val start = span.start.coerceAtLeast(from) - from
+                val end = span.end.coerceAtMost(to) - from
+                if (start < end) span.copy(start = start, end = end) else null
+            }
+            val written = sourceOf(local, localSpans)
+            val delta = written.markdown.length - local.length
+
+            fun moved(place: Int): Int = when {
+                place <= from -> place
+                place >= to -> place + delta
+                else -> from + written.placeOf(place - from)
+            }
+
+            val selection = buffer.selection
+            buffer.replace(from, to, written.markdown)
+            buffer.selection = TextRange(moved(selection.start), moved(selection.end))
+            activeTrigger?.let { trigger -> activeTrigger = trigger.copy(startIndex = moved(trigger.startIndex)) }
+
+            current = current.flatMap { span ->
+                when {
+                    span === block -> listOf(span.copy(end = span.end + delta))
+                    inner.any { it === span } ->
+                        SpanManager.subtractRange(span, block.start, block.end)
+                            .map { it.copy(start = moved(it.start), end = moved(it.end)) }
+                    else -> listOf(span.copy(start = moved(span.start), end = moved(span.end)))
+                }
+            }
+            changed = true
+        }
+        return if (changed) SpanManager.refreshRawBlocks(current, buffer.asCharSequence()) else spans
+    }
+
+    /**
+     * [text] with the markers of [spans] written in, and where each marker went.
+     *
+     * The file's own markers are used when the result reads back as the same text with the
+     * same styles, so that text the file wrote as `__bold__` comes out that way again.
+     */
+    private fun sourceOf(text: String, spans: List<MarkupStyleRange>): MarkdownSerializer.Written {
+        fun write(choice: MarkdownSerializer.Markers, placement: MarkdownSerializer.Placement) =
+            MarkdownSerializer.write(text, spans, choice, placement, alsoEscape = null, mapped = true)
+
+        val expected = comparableSpans(spans, text)
+        fun readsBack(written: MarkdownSerializer.Written): Boolean {
+            val result = try {
+                readFile(written.markdown)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return false
+            }
+            if ((result?.cleanText ?: written.markdown) != text) return false
+            val read = result?.let { SpanManager.consolidateSpans(it.newSpans) }.orEmpty().filter { hasMarkers(it.style) }
+            return comparableSpans(read, text) == expected
+        }
+
+        val asWritten = write(MarkdownSerializer.Markers.AsWritten, MarkdownSerializer.Placement.AsStyled)
+        if (readsBack(asWritten)) return asWritten
+        val asStyled = write(MarkdownSerializer.Markers.Checked, MarkdownSerializer.Placement.AsStyled)
+        if (readsBack(asStyled)) return asStyled
+        return write(MarkdownSerializer.Markers.Checked, MarkdownSerializer.Placement.WhereTheyWork)
     }
 
     // -------------------------------------------------------------------------
@@ -1086,7 +1263,10 @@ class HyphenTextState(
             val preserve = BlockStyleManager.isBlockStyle(span.style) ||
                 span.style is MarkupStyle.Mention ||
                 span.style is MarkupStyle.Passthrough ||
-                span.style is MarkupStyle.Escaped
+                span.style is MarkupStyle.Escaped ||
+                // A bare address is a link because of its text, not because of a style
+                // someone put on it: a file holding that text opens with the link.
+                isBareAddress(span)
             if (preserve) listOf(span) else SpanManager.subtractRange(span, selStart, selEnd)
         }
 
@@ -1400,10 +1580,23 @@ class HyphenTextState(
         return maxRun
     }
 
-    private fun reparseAfterCodeFenceToggle(baseSpans: List<MarkupStyleRange>, cursor: Int) {
+    private fun reparseAfterCodeFenceToggle(baseSpans: List<MarkupStyleRange>, cursor: Int) =
+        rereadWholeText(baseSpans, cursor, triggerConfigs)
+
+    /**
+     * Reads the whole text again after a change to its blocks, and takes over what the
+     * reading finds: the block styles, the raw blocks, and any marker that is now read as
+     * one.
+     *
+     * A marker can turn up in the text itself. A line `# o` inside a code fence is only
+     * text; once the fence is gone it is a heading, and a file holding it would open as
+     * one. So the text is replaced by what the reading made of it, and the styles that
+     * were there are moved along. Styles inside code and raw blocks are dropped.
+     */
+    private fun rereadWholeText(baseSpans: List<MarkupStyleRange>, cursor: Int, triggers: List<TriggerConfig>) {
         val currentText = text
         val result = readMarkdown {
-            MarkdownProcessor.process(currentText, cursor, triggerConfigs, escapes = shieldFor(baseSpans, currentText))
+            MarkdownProcessor.process(currentText, cursor, triggers, escapes = shieldFor(baseSpans, currentText))
         }
         // The whole text is re-read, so raw blocks come from the re-read alone.
         val nonBlockBase = baseSpans.filterNot {
@@ -1436,9 +1629,8 @@ class HyphenTextState(
         } else {
             mappedBase
         }
-        replaceSpans(
-            SpanManager.consolidateSpans(SpanManager.mergeSpans(filteredBase, result.newSpans, textFieldState.text)),
-        )
+        val merged = SpanManager.consolidateSpans(SpanManager.mergeSpans(filteredBase, result.newSpans, textFieldState.text))
+        replaceSpans(SpanManager.refreshRawBlocks(merged, textFieldState.text))
     }
 
     private fun replaceSpanInternal(
@@ -2033,21 +2225,8 @@ class HyphenTextState(
         mergeBlockSpansFromMarkdown(shiftedSpans, selection.start)
     }
 
-    private fun mergeBlockSpansFromMarkdown(baseSpans: List<MarkupStyleRange>, cursor: Int) {
-        val current = textFieldState.text
-        val result = readMarkdown { MarkdownProcessor.process(text, cursor, escapes = shieldFor(baseSpans, current)) }
-        // The whole text is re-read here, so the re-read decides what is a raw block. A raw
-        // block carried over from before would keep the text it held before the change.
-        val inlineSpans = baseSpans.filterNot {
-            BlockStyleManager.isBlockStyle(it.style) || it.style is MarkupStyle.Passthrough
-        }
-        val merged = if (result != null) {
-            SpanManager.consolidateSpans(SpanManager.mergeSpans(inlineSpans, result.newSpans, textFieldState.text))
-        } else {
-            SpanManager.consolidateSpans(inlineSpans)
-        }
-        replaceSpans(SpanManager.refreshRawBlocks(merged, current))
-    }
+    private fun mergeBlockSpansFromMarkdown(baseSpans: List<MarkupStyleRange>, cursor: Int) =
+        rereadWholeText(baseSpans, cursor, emptyList())
 
     private fun applyInlineStyleInternal(style: MarkupStyle) {
         val isHeading = style in StyleSets.allHeadings
@@ -2283,6 +2462,8 @@ class HyphenTextState(
 
         /** How many times a block is read back to find the characters that need a backslash. */
         const val ESCAPE_ROUNDS = 4
+
+        val NO_STRETCHES = IntArray(0)
     }
 
     private fun charsEqual(a: CharSequence, b: CharSequence): Boolean {

@@ -139,7 +139,7 @@ internal object JetBrainsMarkdownEngine {
             rawSpans = rawSpans,
             closedStyles = closedStyles,
             excludedTriggerRanges = excludedTriggerRanges,
-            readEscapes = escapes.read,
+            escapes = escapes,
         )
 
         walkTopLevelBlocks(root, ctx)
@@ -200,8 +200,8 @@ internal object JetBrainsMarkdownEngine {
         val rawSpans: MutableList<MarkupStyleRange>,
         val closedStyles: MutableSet<MarkupStyle>,
         val excludedTriggerRanges: MutableList<IntRange>,
-        /** True when a backslash before a punctuation character is an escape. */
-        val readEscapes: Boolean = false,
+        /** Where a backslash before a punctuation character is an escape. */
+        val escapes: MarkdownProcessor.Escapes = MarkdownProcessor.Escapes.None,
     ) {
         /** How many nodes deep the walk is. */
         var depth: Int = 0
@@ -299,7 +299,9 @@ internal object JetBrainsMarkdownEngine {
             return
         }
 
-        if (ctx.readEscapes && (type == MarkdownTokenTypes.TEXT || type == MarkdownTokenTypes.ESCAPED_BACKTICKS)) {
+        if (ctx.escapes.readsSomewhere &&
+            (type == MarkdownTokenTypes.TEXT || type == MarkdownTokenTypes.ESCAPED_BACKTICKS)
+        ) {
             readEscapes(node, ctx)
             return
         }
@@ -389,7 +391,7 @@ internal object JetBrainsMarkdownEngine {
         val end = node.endOffset
         var i = node.startOffset
         while (i < end - 1) {
-            if (text[i] == '\\' && MarkdownProcessor.isEscapable(text[i + 1])) {
+            if (text[i] == '\\' && MarkdownProcessor.isEscapable(text[i + 1]) && ctx.escapes.readsAt(i)) {
                 addDeletion(ctx, i, i + 1)
                 ctx.rawSpans += MarkupStyleRange(MarkupStyle.Escaped, i + 1, i + 2)
                 i += 2

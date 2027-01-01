@@ -1,0 +1,14 @@
+{
+  "id": "fault-14-typed-fence-drops-styles-below",
+  "foundBy": "property survey, rule 6 changed-after-block, looked into by hand",
+  "rule": "EditStaysInBlock",
+  "kind": "changed-after-block",
+  "userReachable": "yes",
+  "source": "intro\n\n**bold** and [link](http://x.example)\n\n# Head\n",
+  "expectedSave": "```intro\n\n**bold** and [link](http://x.example)\n\n# Head\n",
+  "script": [
+    "insert 0 \"`\"",
+    "insert 1 \"`\"",
+    "insert 2 \"`\""
+  ]
+}

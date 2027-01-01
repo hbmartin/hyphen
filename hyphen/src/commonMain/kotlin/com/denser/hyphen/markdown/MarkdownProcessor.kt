@@ -49,29 +49,65 @@ internal object MarkdownProcessor {
      * - [shielding]: the editor's own text. No backslash in it is an escape (one that is
      *   there is a backslash the writer typed), and the characters at the given places
      *   came from escapes, so they must not be read as markers.
+     * - [readingSource]: the editor's own text with stretches of source in it: text that
+     *   was in a raw block until this edit, where a backslash is an escape as in a file.
      * - [None]: text that is read as it is.
      */
     class Escapes private constructor(
-        /** True when a backslash before a punctuation character is an escape. */
+        /** True when a backslash before a punctuation character is an escape everywhere. */
         val read: Boolean,
         /** Places of characters that are never markers, in rising order. */
         val shielded: IntArray,
+        /** Stretches in which a backslash is an escape, as start and end pairs in rising order. */
+        val source: IntArray = NO_PLACES,
     ) {
-        /** The same for the part of the text from [start] to [end], counted from [start]. */
-        fun within(start: Int, end: Int): Escapes {
-            if (shielded.isEmpty()) return this
-            var count = 0
-            for (place in shielded) if (place in start until end) count++
-            if (count == 0) return if (read) FromFile else None
-            val local = IntArray(count)
-            var next = 0
-            for (place in shielded) if (place in start until end) local[next++] = place - start
-            return Escapes(read, local)
+        /** True when a backslash at [place] is an escape. */
+        fun readsAt(place: Int): Boolean {
+            if (read) return true
+            var i = 0
+            while (i < source.size) {
+                if (place < source[i]) return false
+                if (place < source[i + 1]) return true
+                i += 2
+            }
+            return false
         }
 
+        /** True when a backslash can be an escape somewhere. */
+        val readsSomewhere: Boolean get() = read || source.isNotEmpty()
+
+        /** The same for the part of the text from [start] to [end], counted from [start]. */
+        fun within(start: Int, end: Int): Escapes {
+            if (shielded.isEmpty() && source.isEmpty()) return this
+            var count = 0
+            for (place in shielded) if (place in start until end) count++
+            val local = if (count == 0) NO_PLACES else IntArray(count)
+            var next = 0
+            if (count > 0) for (place in shielded) if (place in start until end) local[next++] = place - start
+
+            val stretches = ArrayList<Int>()
+            var i = 0
+            while (i < source.size) {
+                val from = maxOf(source[i], start)
+                val to = minOf(source[i + 1], end)
+                if (from < to) {
+                    stretches.add(from - start)
+                    stretches.add(to - start)
+                }
+                i += 2
+            }
+            if (count == 0 && stretches.isEmpty()) return if (read) FromFile else None
+            return Escapes(read, local, if (stretches.isEmpty()) NO_PLACES else stretches.toIntArray())
+        }
+
+        /** The same, with a backslash also read as an escape in [stretches] (start and end pairs). */
+        fun readingSource(stretches: IntArray): Escapes =
+            if (stretches.isEmpty() || read) this else Escapes(read, shielded, stretches)
+
         companion object {
-            val None = Escapes(read = false, shielded = IntArray(0))
-            val FromFile = Escapes(read = true, shielded = IntArray(0))
+            private val NO_PLACES = IntArray(0)
+            val None = Escapes(read = false, shielded = NO_PLACES)
+            val FromFile = Escapes(read = true, shielded = NO_PLACES)
 
             fun shielding(places: IntArray): Escapes = if (places.isEmpty()) None else Escapes(false, places)
         }

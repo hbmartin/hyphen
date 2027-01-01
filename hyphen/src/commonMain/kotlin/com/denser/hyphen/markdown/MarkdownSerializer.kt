@@ -108,6 +108,19 @@ object MarkdownSerializer {
             }
         }
 
+        /**
+         * Where in [markdown] the place [textIndex] of the text is: after everything that
+         * was added before or at that place.
+         */
+        fun placeOf(textIndex: Int): Int {
+            var place = textIndex
+            for (run in insertedAt.indices) {
+                if (insertedAt[run] > textIndex) break
+                place += insertedLength[run]
+            }
+            return place
+        }
+
         /** Where in [markdown] the run with number [run] starts. */
         fun startOfRun(run: Int): Int {
             var start = insertedAt[run]
