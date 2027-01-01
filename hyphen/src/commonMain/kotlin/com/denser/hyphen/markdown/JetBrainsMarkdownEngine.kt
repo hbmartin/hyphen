@@ -130,7 +130,7 @@ internal object JetBrainsMarkdownEngine {
             excludedTriggerRanges = excludedTriggerRanges,
         )
 
-        walkNode(root, ctx, inBlockQuote = false, parentType = null)
+        walkTopLevelBlocks(root, ctx)
 
         if (triggerConfigs.isNotEmpty()) {
             TriggerMentionScanner.scan(
@@ -176,9 +176,73 @@ internal object JetBrainsMarkdownEngine {
         val rawSpans: MutableList<MarkupStyleRange>,
         val closedStyles: MutableSet<MarkupStyle>,
         val excludedTriggerRanges: MutableList<IntRange>,
-    )
+    ) {
+        /** How many nodes deep the walk is. */
+        var depth: Int = 0
+
+        /** Set when the block being walked nests deeper than [MAX_NESTING]. */
+        var tooDeep: Boolean = false
+    }
+
+    /**
+     * How many nodes deep the walk follows the tree. Real documents stay far below this: ten
+     * nested lists holding styled text is about forty. A top-level block that nests deeper is
+     * left exactly as written, with nothing styled and nothing hidden, so it shows as source
+     * and saves unchanged. Without a limit, a line of a few thousand `>` overflows the stack.
+     */
+    internal const val MAX_NESTING = 100
+
+    /**
+     * Walks each top-level block on its own. A block that turns out to nest too deeply is
+     * undone as a whole: styling only its outer levels would save text whose nesting differs
+     * from the file's, and that text would be read differently the next time it is opened.
+     */
+    private fun walkTopLevelBlocks(root: ASTNode, ctx: WalkContext) {
+        for (block in root.children) {
+            val deletionsBefore = ctx.deletions.size
+            val spansBefore = ctx.rawSpans.size
+            val excludedBefore = ctx.excludedTriggerRanges.size
+            val closedBefore: Set<MarkupStyle> =
+                if (ctx.closedStyles.isEmpty()) emptySet() else ctx.closedStyles.toSet()
+
+            ctx.depth = 1
+            ctx.tooDeep = false
+            walkNode(block, ctx, inBlockQuote = false, parentType = root.type)
+
+            if (ctx.tooDeep) {
+                truncate(ctx.deletions, deletionsBefore)
+                truncate(ctx.rawSpans, spansBefore)
+                truncate(ctx.excludedTriggerRanges, excludedBefore)
+                ctx.closedStyles.retainAll(closedBefore)
+                if (block.startOffset < block.endOffset) {
+                    ctx.excludedTriggerRanges += block.startOffset until block.endOffset
+                }
+            }
+        }
+        ctx.tooDeep = false
+    }
+
+    private fun <T> truncate(list: MutableList<T>, size: Int) {
+        while (list.size > size) list.removeAt(list.size - 1)
+    }
 
     private fun walkNode(
+        node: ASTNode,
+        ctx: WalkContext,
+        inBlockQuote: Boolean,
+        parentType: IElementType?,
+    ) {
+        if (ctx.tooDeep) return
+        if (ctx.depth >= MAX_NESTING) {
+            ctx.tooDeep = true
+            return
+        }
+        ctx.depth++
+        walkNodeAtDepth(node, ctx, inBlockQuote, parentType)
+        ctx.depth--
+    }
+
+    private fun walkNodeAtDepth(
         node: ASTNode,
         ctx: WalkContext,
         inBlockQuote: Boolean,
@@ -608,21 +672,29 @@ internal object JetBrainsMarkdownEngine {
         }
     }
 
-    private fun collectInlineHtmlTags(node: ASTNode, out: MutableList<ASTNode>) {
-        if (node.type in PASSTHROUGH_TYPES ||
-            node.type == MarkdownElementTypes.CODE_SPAN ||
-            node.type == MarkdownElementTypes.INLINE_LINK ||
-            node.type == MarkdownElementTypes.AUTOLINK ||
-            node.type == GFMTokenTypes.GFM_AUTOLINK
-        ) {
-            return
-        }
-        if (node.type == MarkdownTokenTypes.HTML_TAG) {
-            out += node
-            return
-        }
-        for (child in node.children) {
-            collectInlineHtmlTags(child, out)
+    /** Collects the HTML tag leaves under [root] in document order, without recursion. */
+    private fun collectInlineHtmlTags(root: ASTNode, out: MutableList<ASTNode>) {
+        val pending = ArrayDeque<ASTNode>()
+        pending.addLast(root)
+        while (pending.isNotEmpty()) {
+            val node = pending.removeLast()
+            val type = node.type
+            if (type in PASSTHROUGH_TYPES ||
+                type == MarkdownElementTypes.CODE_SPAN ||
+                type == MarkdownElementTypes.INLINE_LINK ||
+                type == MarkdownElementTypes.AUTOLINK ||
+                type == GFMTokenTypes.GFM_AUTOLINK
+            ) {
+                continue
+            }
+            if (type == MarkdownTokenTypes.HTML_TAG) {
+                out += node
+                continue
+            }
+            val children = node.children
+            for (i in children.indices.reversed()) {
+                pending.addLast(children[i])
+            }
         }
     }
 
@@ -691,9 +763,15 @@ internal object JetBrainsMarkdownEngine {
         return sb.toString()
     }
 
-    private fun containsNodeType(node: ASTNode, target: IElementType): Boolean {
-        if (node.type == target) return true
-        return node.children.any { containsNodeType(it, target) }
+    private fun containsNodeType(root: ASTNode, target: IElementType): Boolean {
+        val pending = ArrayDeque<ASTNode>()
+        pending.addLast(root)
+        while (pending.isNotEmpty()) {
+            val node = pending.removeLast()
+            if (node.type == target) return true
+            pending.addAll(node.children)
+        }
+        return false
     }
 
     private fun isSupportedUrlScheme(url: String): Boolean =
