@@ -1,0 +1,13 @@
+{
+  "id": "fault-19-tab-leaves-the-list-style-off-the-indent",
+  "foundBy": "property survey, seed 20260101, reduced by hand",
+  "rule": "MatchesFreshLoad",
+  "kind": "styles",
+  "note": "Tab moved the item's style along with its text, so the two new spaces were outside the item; a file with the same text opens with them inside.",
+  "userReachable": "yes",
+  "source": "- a\n- b\n",
+  "expectedSave": "- a\n  - b\n",
+  "script": [
+    "tab 5"
+  ]
+}

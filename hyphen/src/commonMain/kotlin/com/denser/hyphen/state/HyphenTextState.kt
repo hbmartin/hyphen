@@ -416,11 +416,17 @@ class HyphenTextState(
         MarkdownProcessor.process(normalized, 0, triggerConfigs, escapes = MarkdownProcessor.Escapes.FromFile)
 
     /**
-     * How the editor's own [text] is read when [spans] are its styles. Two kinds of
-     * characters are never markers, however the text around them changes: those a file
-     * wrote with a backslash, and the punctuation inside a code span. Both are only
-     * characters on screen, and reading them as markers would restyle text nobody touched:
-     * the code `a*b*c` would turn into code around an italic b.
+     * How the editor's own [text] is read when [spans] are its styles. Three kinds of
+     * characters are never markers, however the text around them changes:
+     *
+     * - those a file wrote with a backslash;
+     * - the punctuation inside a code span: the code `a*b*c` would turn into code around
+     *   an italic b;
+     * - what looks like the start of a list, a quote or another block but stands at the
+     *   start of styled text. The heading `## 1. Introduction` shows `1. Introduction`,
+     *   and the bold line `**- not an item**` shows `- not an item`. In the file a marker
+     *   comes before that text, so it starts no list, and typing in the line must not turn
+     *   the heading into a list item.
      */
     private fun shieldFor(spans: List<MarkupStyleRange>, text: CharSequence): MarkdownProcessor.Escapes {
         var places: IntArray? = null
@@ -434,17 +440,93 @@ class HyphenTextState(
             when (span.style) {
                 is MarkupStyle.Escaped ->
                     for (place in span.start until span.end.coerceAtMost(text.length)) add(place)
-                is MarkupStyle.InlineCode ->
+                is MarkupStyle.InlineCode -> {
                     for (place in span.start.coerceAtLeast(0) until span.end.coerceAtMost(text.length)) {
                         if (MarkdownProcessor.isEscapable(text[place])) add(place)
                     }
-                else -> {}
+                    blockStartUnder(span, spans, text)?.let(::add)
+                }
+                else -> blockStartUnder(span, spans, text)?.let(::add)
             }
         }
         val found = places ?: return MarkdownProcessor.Escapes.None
         val sorted = found.copyOf(count)
         sorted.sort()
-        return MarkdownProcessor.Escapes.shielding(sorted)
+        var kept = 0
+        for (index in sorted.indices) {
+            if (index == 0 || sorted[index] != sorted[index - 1]) sorted[kept++] = sorted[index]
+        }
+        return MarkdownProcessor.Escapes.shielding(if (kept == sorted.size) sorted else sorted.copyOf(kept))
+    }
+
+    /**
+     * The place of the first character of [span]'s line, when that character looks like
+     * the start of a block and [span] has a marker before it in the file; otherwise `null`.
+     * A line that is a list item or a quote has its marker for real, and its first
+     * character is the one after that marker.
+     */
+    private fun blockStartUnder(span: MarkupStyleRange, spans: List<MarkupStyleRange>, text: CharSequence): Int? {
+        val style = span.style
+        val opensBeforeItsText = style in StyleSets.allHeadings || style is MarkupStyle.InlineCode ||
+            style is MarkupStyle.Bold || style is MarkupStyle.Italic || style is MarkupStyle.Underline ||
+            style is MarkupStyle.Strikethrough || style is MarkupStyle.Highlight ||
+            (style is MarkupStyle.Link && !isBareAddressIn(text, span))
+        if (!opensBeforeItsText || span.start < 0 || span.start >= text.length) return null
+        val lineStart = BlockStyleManager.lineStartAt(text, span.start)
+        fun afterSpaces(from: Int): Int {
+            var i = from
+            while (i < text.length && (text[i] == ' ' || text[i] == '\t')) i++
+            return i
+        }
+        val plain = afterSpaces(lineStart)
+        val afterMarker = afterSpaces(MarkdownSerializer.contentStartOfLine(text, lineStart))
+        val first = when {
+            // The style starts after what looks like a marker: its text starts there.
+            plain < span.start -> afterMarker
+            // On a list item or a quote line the text starts after the line's own marker.
+            afterMarker != plain && spans.any {
+                BlockStyleManager.isBlockStyle(it.style) && it.start <= lineStart && it.end > lineStart
+            } -> afterMarker
+            else -> plain
+        }
+        if (first < span.start || first >= span.end || first >= text.length) return null
+        return if (startsLikeABlock(text, first)) first else null
+    }
+
+    /** True when the text at [at], the first of its line, would be read as the start of a block. */
+    private fun startsLikeABlock(text: CharSequence, at: Int): Boolean {
+        fun endsWord(index: Int) = index >= text.length || text[index] == ' ' || text[index] == '\t' || text[index] == '\n'
+        fun onlyThisToLineEnd(c: Char): Boolean {
+            var i = at
+            while (i < text.length && text[i] != '\n') {
+                if (text[i] != c && text[i] != ' ' && text[i] != '\t') return false
+                i++
+            }
+            return true
+        }
+        return when (val c = text[at]) {
+            '>', '|' -> true
+            '#' -> {
+                var i = at
+                while (i < text.length && text[i] == '#') i++
+                i - at <= 6 && endsWord(i)
+            }
+            '-', '+', '*', '_', '=' -> endsWord(at + 1) || onlyThisToLineEnd(c)
+            '`', '~' -> at + 2 < text.length && text[at + 1] == c && text[at + 2] == c
+            in '0'..'9' -> {
+                var i = at
+                while (i < text.length && text[i] in '0'..'9') i++
+                i - at <= 9 && i < text.length && (text[i] == '.' || text[i] == ')') && endsWord(i + 1)
+            }
+            '<' -> at + 1 < text.length && (text[at + 1].isLetter() || text[at + 1] == '/' || text[at + 1] == '!' || text[at + 1] == '?')
+            else -> false
+        }
+    }
+
+    private fun isBareAddressIn(text: CharSequence, span: MarkupStyleRange): Boolean {
+        val url = (span.style as? MarkupStyle.Link)?.url ?: return false
+        return MarkdownSerializer.isBareAutolinkUrl(url) && span.end <= text.length &&
+            span.end - span.start == url.length && text.regionMatches(span.start, url, 0, url.length)
     }
 
     /**
@@ -797,17 +879,19 @@ class HyphenTextState(
             }
         }.orEmpty()
 
-        val shield = if (safeSpans.none { it.style is MarkupStyle.Escaped || it.style is MarkupStyle.InlineCode }) {
+        // Only the styles near the text that is read again can shield any of it.
+        val nearRange = if (parseRange == null) {
+            safeSpans
+        } else {
+            val slack = kotlin.math.abs(rawLengthDifference) + 1
+            val from = parseRange.first - slack
+            val to = (if (parseRange.isEmpty()) parseRange.first else parseRange.last + 1) + slack
+            safeSpans.filter { it.end >= from && it.start <= to }
+        }
+        val shield = if (nearRange.isEmpty()) {
             MarkdownProcessor.Escapes.None
         } else {
-            shieldFor(
-                SpanManager.shiftSpans(
-                    safeSpans.filter { it.style is MarkupStyle.Escaped || it.style is MarkupStyle.InlineCode },
-                    changeOrigin,
-                    rawLengthDifference,
-                ),
-                newText,
-            )
+            shieldFor(SpanManager.shiftSpans(nearRange, changeOrigin, rawLengthDifference), newText)
         }
         // Text that was in a raw block is source: if this edit lets it out, a backslash
         // in it is an escape, as it would be in the file.
@@ -1034,9 +1118,10 @@ class HyphenTextState(
                 val nextNewline = bufferStr.indexOf('\n', lineStart)
                 val lineEnd = if (nextNewline == -1) buffer.length else nextNewline
 
-                if (lineStart >= lineEnd) return@mapNotNull null
+                val headingStart = headingStartOfLine(bufferStr, lineStart, updatedSpans)
+                if (headingStart >= lineEnd) return@mapNotNull null
 
-                span.copy(start = lineStart, end = lineEnd)
+                span.copy(start = headingStart, end = lineEnd)
             } else {
                 span
             }
@@ -1046,13 +1131,28 @@ class HyphenTextState(
         replaceSpans(if (newRawBlocks.isEmpty()) settled else writeSwallowedStylesAsSource(buffer, settled, newRawBlocks))
     }
 
-    /** True for a link whose text is its own address, which needs no markers to be a link. */
-    private fun isBareAddress(span: MarkupStyleRange): Boolean {
-        val url = (span.style as? MarkupStyle.Link)?.url ?: return false
-        val current = textFieldState.text
-        return MarkdownSerializer.isBareAutolinkUrl(url) && span.end <= current.length &&
-            span.end - span.start == url.length && current.regionMatches(span.start, url, 0, url.length)
+    /**
+     * Where a heading starts on the line at [lineStart]. A list item can hold a heading,
+     * `- ## item`, and there the heading starts after the item's marker: written before
+     * it, `## - item`, the line is a heading and no list item at all.
+     */
+    private fun headingStartOfLine(text: CharSequence, lineStart: Int, spans: List<MarkupStyleRange>): Int {
+        val contentStart = MarkdownSerializer.contentStartOfLine(text, lineStart)
+        if (contentStart == lineStart) return lineStart
+        val inList = spans.any { it.start <= lineStart && it.end > lineStart && isListStyle(it.style) }
+        return if (inList) contentStart else lineStart
     }
+
+    private fun isListStyle(style: MarkupStyle): Boolean =
+        style is MarkupStyle.BulletList || style is MarkupStyle.OrderedList ||
+            style is MarkupStyle.CheckboxChecked || style is MarkupStyle.CheckboxUnchecked
+
+    /** True when the line at [lineStart] is a quote line, which cannot hold a heading yet. */
+    private fun isQuoteLine(lineStart: Int): Boolean =
+        _spans.any { it.style is MarkupStyle.Blockquote && it.start <= lineStart && it.end > lineStart }
+
+    /** True for a link whose text is its own address, which needs no markers to be a link. */
+    private fun isBareAddress(span: MarkupStyleRange): Boolean = isBareAddressIn(textFieldState.text, span)
 
     /** True for a style that is written with markers of its own around or before its text. */
     private fun hasMarkers(style: MarkupStyle): Boolean =
@@ -1178,29 +1278,30 @@ class HyphenTextState(
      *   inserted or removed via [BlockStyleManager]. Multiple selected lines are each prefixed
      *   individually.
      *
-     * An undo snapshot is saved before every toggle. The remembered selection is cleared
+     * An undo snapshot is saved before every change. The remembered selection is cleared
      * after the operation so subsequent actions do not reuse a stale range.
      *
+     * Two changes are not made, and `false` is returned:
+     *
+     * - A style Markdown cannot write where it was asked for. A closing marker cannot come
+     *   between punctuation and a letter, so `(note)s` with only `(note)` in bold has no
+     *   Markdown. Widening the selection to the whole word is the way round it.
+     * - A heading on a quote line.
+     *
      * @param style The [MarkupStyle] to toggle.
+     * @return `true` when the style was put on, taken off, or set for the next characters.
      */
-    fun toggleStyle(style: MarkupStyle) {
-        if (BlockStyleManager.isBlockStyle(style)) {
+    fun toggleStyle(style: MarkupStyle): Boolean {
+        val applied = if (BlockStyleManager.isBlockStyle(style)) {
             saveSnapshot(force = true)
             applyBlockStyleInternal(style)
+            true
         } else {
-            val (selStart, selEnd) = if (style in StyleSets.allHeadings) {
-                BlockStyleManager.lineStartAt(text, selection.start) to
-                    BlockStyleManager.lineEndAt(text, selection.end)
-            } else {
-                resolvedSelection()
-            }
-            if (selStart != selEnd) {
-                saveSnapshot(force = true)
-            }
             applyInlineStyleInternal(style)
         }
 
         selectionManager.clear()
+        return applied
     }
 
     /**
@@ -2228,13 +2329,32 @@ class HyphenTextState(
     private fun mergeBlockSpansFromMarkdown(baseSpans: List<MarkupStyleRange>, cursor: Int) =
         rereadWholeText(baseSpans, cursor, emptyList())
 
-    private fun applyInlineStyleInternal(style: MarkupStyle) {
+    /**
+     * Reads the blocks again after lines were indented or outdented. How far a line is
+     * indented decides what it is: two more spaces put a list item inside the item above,
+     * and a quote marker that is moved in is no longer read the same way.
+     */
+    internal fun rereadAfterIndent() = rereadWholeText(_spans.toList(), selection.start, emptyList())
+
+    /**
+     * Puts [style] on the selection or takes it off, and says whether it did.
+     *
+     * Markdown cannot write every style: `~~.~~c` is not a struck-out full stop, because a
+     * closing marker after punctuation cannot be followed by a letter. A change that would
+     * leave the paragraph with a style no file can hold is not made, so that what is on
+     * screen is always what a save can write. A paragraph that already could not be
+     * written is left to [checkSave].
+     */
+    private fun applyInlineStyleInternal(style: MarkupStyle): Boolean {
         val isHeading = style in StyleSets.allHeadings
 
         val (selStart, selEnd) = if (isHeading) {
             val startLine = BlockStyleManager.lineStartAt(text, selection.start)
             val endLine = BlockStyleManager.lineEndAt(text, selection.end)
-            startLine to endLine
+            // A heading inside a quote is read as text until quotes can hold blocks, so a
+            // heading put on a quote line would save as a heading that swallowed the quote.
+            if (isQuoteLine(startLine)) return false
+            minOf(headingStartOfLine(text, startLine, _spans), endLine) to endLine
         } else {
             resolvedSelection()
         }
@@ -2247,7 +2367,7 @@ class HyphenTextState(
                     pendingOverrides = pendingOverrides + (conflicting to false)
                 }
             }
-            return
+            return true
         }
 
         val adding = _spans.none { it.style == style && it.start <= selStart && it.end >= selEnd }
@@ -2268,8 +2388,12 @@ class HyphenTextState(
                             while (currentS < span.end) {
                                 val nextNewline = text.indexOf('\n', currentS)
                                 val eIdx = if (nextNewline == -1 || nextNewline >= span.end) span.end else nextNewline
-                                if (currentS < eIdx) {
-                                    splitSpans.add(span.copy(start = currentS, end = eIdx))
+                                // Each line is a heading of its own: after its list
+                                // marker if it has one, and not at all on a quote line.
+                                val lineStart = BlockStyleManager.lineStartAt(text, currentS)
+                                val from = maxOf(currentS, headingStartOfLine(text, lineStart, _spans))
+                                if (from < eIdx && !isQuoteLine(lineStart)) {
+                                    splitSpans.add(span.copy(start = from, end = eIdx))
                                 }
                                 currentS = eIdx + 1
                             }
@@ -2285,11 +2409,52 @@ class HyphenTextState(
             }
         }
 
-        replaceSpans(SpanManager.consolidateSpans(newSpans))
+        val settled = SpanManager.consolidateSpans(newSpans)
+        if (!isHeading && !savesAsShown(settled, selStart, selEnd) && savesAsShown(_spans, selStart, selEnd)) {
+            return false
+        }
+        saveSnapshot(force = true)
+        replaceSpans(settled)
 
         if (isHeading) {
             pendingOverrides = pendingOverrides.filterKeys { it !in StyleSets.allHeadings }
         }
+        return true
+    }
+
+    /**
+     * True when the paragraph around [start]..[end], styled with [spans], can be written
+     * as Markdown that reads back as that text with those styles.
+     */
+    private fun savesAsShown(spans: List<MarkupStyleRange>, start: Int, end: Int): Boolean {
+        val current = text
+        var from = BlockStyleManager.lineStartAt(current, start.coerceIn(0, current.length))
+        while (from > 0) {
+            val previous = BlockStyleManager.lineStartAt(current, from - 1)
+            if (isBlankLine(current, previous, from - 1)) break
+            from = previous
+        }
+        var to = BlockStyleManager.lineEndAt(current, end.coerceIn(from, current.length))
+        while (to < current.length) {
+            val nextEnd = BlockStyleManager.lineEndAt(current, to + 1)
+            if (isBlankLine(current, to + 1, nextEnd)) break
+            to = nextEnd
+        }
+        if (from >= to) return true
+        val inside = ArrayList<MarkupStyleRange>()
+        for (span in spans) {
+            if (span.end <= from || span.start >= to) continue
+            // A raw block that reaches out of the paragraph cannot be read on its own.
+            if (span.style is MarkupStyle.Passthrough && (span.start < from || span.end > to)) return true
+            inside.add(span.copy(start = maxOf(span.start, from) - from, end = minOf(span.end, to) - from))
+        }
+        val run = current.substring(from, to)
+        return readsBackAs(writeRun(run, inside), run, inside)
+    }
+
+    private fun isBlankLine(text: CharSequence, lineStart: Int, lineEnd: Int): Boolean {
+        for (i in lineStart until lineEnd) if (!text[i].isWhitespace()) return false
+        return true
     }
 
     /**

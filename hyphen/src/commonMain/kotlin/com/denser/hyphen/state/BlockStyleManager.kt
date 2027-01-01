@@ -290,11 +290,28 @@ internal object BlockStyleManager {
         val bufferText = buffer.asCharSequence().toString()
         val lineStarts = selectedLineStarts(bufferText, selStart, selEnd, excludeTrailingNewlineBoundary = true)
 
+        // What looks like a list or quote marker is text when the line starts with styled
+        // or escaped text and is no list item or quote: the heading `## 1. Introduction`
+        // shows "1. Introduction", and `\- x` shows "- x". That text is kept.
+        fun isBlockLine(lineStart: Int): Boolean {
+            var first = lineStart
+            while (first < bufferText.length && (bufferText[first] == ' ' || bufferText[first] == '\t')) first++
+            var startsStyled = false
+            for (span in spans) {
+                if (isBlockStyle(span.style)) {
+                    if (span.start <= lineStart && span.end > lineStart) return true
+                } else if (span.start <= first && span.end > first && span.style !is MarkupStyle.Passthrough) {
+                    startsStyled = true
+                }
+            }
+            return !startsStyled
+        }
+
         val firstLineEnd = lineEndAt(bufferText, lineStarts.first())
         val firstLineText = bufferText.substring(lineStarts.first(), firstLineEnd)
         val firstUnindented = firstLineText.substring(leadingIndentLength(firstLineText))
 
-        val isRemoving = when (style) {
+        val isRemoving = isBlockLine(lineStarts.first()) && when (style) {
             is MarkupStyle.CheckboxUnchecked, is MarkupStyle.CheckboxChecked ->
                 matchCheckboxUncheckedPrefixLength(firstUnindented) > 0 ||
                     matchCheckboxCheckedPrefixLength(firstUnindented) > 0
@@ -318,13 +335,18 @@ internal object BlockStyleManager {
             val leadingIndentLen = leadingIndentLength(lineText)
             val unindentedText = lineText.substring(leadingIndentLen)
 
-            val orderedLen = matchOrderedPrefixLength(unindentedText)
-            val checkboxLen = maxOf(
-                matchCheckboxUncheckedPrefixLength(unindentedText),
-                matchCheckboxCheckedPrefixLength(unindentedText)
-            )
-            val bulletLen = matchBulletPrefixLength(unindentedText)
-            val blockquoteLen = matchBlockquotePrefixLength(lineText)
+            val marked = isBlockLine(lineStart)
+            val orderedLen = if (marked) matchOrderedPrefixLength(unindentedText) else 0
+            val checkboxLen = if (marked) {
+                maxOf(
+                    matchCheckboxUncheckedPrefixLength(unindentedText),
+                    matchCheckboxCheckedPrefixLength(unindentedText)
+                )
+            } else {
+                0
+            }
+            val bulletLen = if (marked) matchBulletPrefixLength(unindentedText) else 0
+            val blockquoteLen = if (marked) matchBlockquotePrefixLength(lineText) else 0
 
             val existingPrefixLen = when {
                 orderedLen > 0 -> orderedLen
@@ -547,6 +569,11 @@ internal object BlockStyleManager {
             val lineEnd = bufferText.indexOf('\n', start).let { if (it == -1) buffer.length else it }
             val lineText = bufferText.substring(start, lineEnd)
             val indentLen = leadingIndentLength(lineText)
+            // A heading starts its line: spaces before it are not kept by a file.
+            val isHeadingLine = currentSpans.any {
+                it.style in StyleSets.allHeadings && it.start == start && it.end > start
+            }
+            if (isHeadingLine) continue
 
             if (!isShift) {
                 buffer.insert(start, indentString)

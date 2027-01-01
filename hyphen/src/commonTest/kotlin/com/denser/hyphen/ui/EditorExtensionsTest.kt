@@ -282,11 +282,9 @@ class EditorExtensionsTest {
     @Test
     fun testProcessMarkdownInput_softEnterOnHeading_doesNotCarryOverHeadingStyle() {
         val state = HyphenTextState("# Header")
-        state.textFieldState.setTextAndPlaceCursorAtEnd("# Header")
 
-        val bufferState = TextFieldState("# Header")
-
-        bufferState.edit {
+        state.textFieldState.edit {
+            selection = TextRange(length)
             insert(length, "\n")
             processMarkdownInput(state = state, buffer = this)
         }

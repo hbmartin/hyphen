@@ -134,9 +134,11 @@ internal fun handleEditorKey(
 
         key == Key.Tab && !isPrimaryModifier && !isAlt -> {
             state.saveSnapshot(force = true)
+            var indented = false
             state.textFieldState.edit {
-                BlockStyleManager.handleIndent(state, this, isShift, styleConfig.indentSpaces)
+                indented = BlockStyleManager.handleIndent(state, this, isShift, styleConfig.indentSpaces)
             }
+            if (indented) state.rereadAfterIndent()
             true
         }
 

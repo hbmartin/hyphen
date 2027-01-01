@@ -739,7 +739,10 @@ class HyphenTextStateTest {
         val state = HyphenTextState("**Bold**")
         assertEquals("Bold", state.text)
 
+        // The caret is in front of the bold text, so what is typed there is not bold.
+        state.select(0)
         state.typeAt(0, "#")
+        state.select(1)
         state.typeAt(1, " ")
 
         assertEquals("Bold", state.text)

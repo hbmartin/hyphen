@@ -1,0 +1,13 @@
+{
+  "id": "fault-17-typing-in-bold-that-starts-like-a-list-changes-the-file",
+  "foundBy": "property survey, seed 20260101, reduced by hand",
+  "rule": "MatchesFreshLoad",
+  "kind": "styles",
+  "note": "Typing in a bold line that shows \"1. Introduction\" saved it as a list item with bold text.",
+  "userReachable": "yes",
+  "source": "**1. Introduction**\n",
+  "expectedSave": "**1. Introductions**\n",
+  "script": [
+    "insert 15 \"s\""
+  ]
+}
