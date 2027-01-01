@@ -2,15 +2,7 @@
 # status is todo (a fault to fix) or accepted (looked at and agreed). See docs/testing.md.
 gfm-regression#1	OpenSaveIdentical	Forced	same-meaning	bdeeb4445b95	todo
 gfm-regression#1	OpenSaveIdentical	Normal	same-meaning	bdeeb4445b95	todo
-gfm-spec#343	OpenSaveIdentical	Forced	different-meaning	2c7b5ff410df	todo
-gfm-spec#343	OpenSaveIdentical	Normal	different-meaning	2c7b5ff410df	todo
-gfm-spec#344	OpenSaveIdentical	Forced	different-meaning	a363334268bc	todo
-gfm-spec#344	OpenSaveIdentical	Normal	different-meaning	a363334268bc	todo
 gfm-spec#353	OpenSaveIdentical	Forced	different-meaning	2e997674e2e6	todo
 gfm-spec#353	OpenSaveIdentical	Normal	different-meaning	2e997674e2e6	todo
 gfm-spec#355	OpenSaveIdentical	Forced	different-meaning	d1550d5fd163	todo
 gfm-spec#355	OpenSaveIdentical	Normal	different-meaning	d1550d5fd163	todo
-gfm-spec#363	OpenSaveIdentical	Forced	different-meaning	f90db873f814	todo
-gfm-spec#363	OpenSaveIdentical	Normal	different-meaning	f90db873f814	todo
-gfm-spec#515	OpenSaveIdentical	Forced	different-meaning	59ae0658d883	todo
-gfm-spec#515	OpenSaveIdentical	Normal	different-meaning	59ae0658d883	todo

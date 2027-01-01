@@ -10,9 +10,5 @@ escaped/lone-cr	OpenSaveIdentical	Forced	same-meaning	da1cd5b7c741	todo
 escaped/lone-cr	OpenSaveIdentical	Normal	same-meaning	da1cd5b7c741	todo
 escaped/mixed-endings	OpenSaveIdentical	Forced	same-meaning	c06287da3426	todo
 escaped/mixed-endings	OpenSaveIdentical	Normal	same-meaning	c06287da3426	todo
-escaped/nbsp	OpenSaveIdentical	Forced	different-meaning	a023fdf8c682	todo
-escaped/nbsp	OpenSaveIdentical	Normal	different-meaning	a023fdf8c682	todo
-escaped/nbsp-only-line	OpenSaveIdentical	Forced	different-meaning	acc6096eced1	todo
-escaped/nbsp-only-line	OpenSaveIdentical	Normal	different-meaning	acc6096eced1	todo
 escaped/trailing-cr	OpenSaveIdentical	Forced	same-meaning	35e20536b35f	todo
 escaped/trailing-cr	OpenSaveIdentical	Normal	same-meaning	35e20536b35f	todo

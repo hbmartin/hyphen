@@ -1,7 +1,6 @@
 # input	rule	mode	kind	hash	status	note
 # status is todo (a fault to fix) or accepted (looked at and agreed). See docs/testing.md.
 escaped/bom	Display	Normal	1-unmet	70de4c7edbbd	todo
-escaped/nbsp	Display	Normal	2-unmet	a023fdf8c682	todo
 files/front-matter	Display	Normal	1-unmet	a48f44f087f5	todo
 files/front-matter-only	Display	Normal	1-unmet	2a45d87281b3	todo
 files/obsidian	Display	Normal	7-unmet	79582174928e	todo

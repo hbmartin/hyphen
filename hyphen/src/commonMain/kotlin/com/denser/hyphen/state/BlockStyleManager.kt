@@ -10,7 +10,7 @@ import com.denser.hyphen.model.StyleSets
 
 internal object BlockStyleManager {
 
-    private fun isSpaceOrNbsp(c: Char): Boolean = c == ' ' || c == '\u00A0'
+    private fun isSpace(c: Char): Boolean = c == ' '
 
     /**
      * The start of the line that holds [index]. Offset 0 is always the start of the first
@@ -55,11 +55,11 @@ internal object BlockStyleManager {
         if (unindentedLine.length < 6) return 0
         val marker = unindentedLine[0]
         if (marker != '-' && marker != '*') return 0
-        if (!isSpaceOrNbsp(unindentedLine[1])) return 0
+        if (!isSpace(unindentedLine[1])) return 0
         if (unindentedLine[2] != '[' || unindentedLine[4] != ']') return 0
         val checkChar = unindentedLine[3]
         val validCheck = if (checked) checkChar == 'x' || checkChar == 'X' else checkChar == ' ' || checkChar == '\t'
-        if (!validCheck || !isSpaceOrNbsp(unindentedLine[5])) return 0
+        if (!validCheck || !isSpace(unindentedLine[5])) return 0
         return 6
     }
 
@@ -73,7 +73,7 @@ internal object BlockStyleManager {
         if (unindentedLine.length < 2) return 0
         val marker = unindentedLine[0]
         if (marker != '-' && marker != '*' && marker != '•') return 0
-        if (!isSpaceOrNbsp(unindentedLine[1])) return 0
+        if (!isSpace(unindentedLine[1])) return 0
         return 2
     }
 
@@ -82,13 +82,13 @@ internal object BlockStyleManager {
         while (i < unindentedLine.length && unindentedLine[i] in '0'..'9') i++
         if (i == 0 || i + 1 >= unindentedLine.length) return 0
         if (unindentedLine[i] != '.') return 0
-        if (!isSpaceOrNbsp(unindentedLine[i + 1])) return 0
+        if (!isSpace(unindentedLine[i + 1])) return 0
         return i + 2
     }
 
     internal fun matchBlockquotePrefixLength(line: String): Int {
         if (line.length < 2) return 0
-        if (line[0] != '>' || !isSpaceOrNbsp(line[1])) return 0
+        if (line[0] != '>' || !isSpace(line[1])) return 0
         return 2
     }
 
@@ -96,16 +96,16 @@ internal object BlockStyleManager {
         if (unindentedLine.length !in 5..6) return false
         val marker = unindentedLine[0]
         if (marker != '-' && marker != '*') return false
-        if (!isSpaceOrNbsp(unindentedLine[1])) return false
+        if (!isSpace(unindentedLine[1])) return false
         if (unindentedLine[2] != '[' || unindentedLine[4] != ']') return false
-        return unindentedLine.length == 5 || isSpaceOrNbsp(unindentedLine[5])
+        return unindentedLine.length == 5 || isSpace(unindentedLine[5])
     }
 
     private fun isBulletPrefixOnly(unindentedLine: String): Boolean {
         if (unindentedLine.length !in 1..2) return false
         val marker = unindentedLine[0]
         if (marker != '-' && marker != '*' && marker != '•') return false
-        return unindentedLine.length == 1 || isSpaceOrNbsp(unindentedLine[1])
+        return unindentedLine.length == 1 || isSpace(unindentedLine[1])
     }
 
     private fun isOrderedPrefixOnly(unindentedLine: String): Boolean {
@@ -113,13 +113,13 @@ internal object BlockStyleManager {
         while (i < unindentedLine.length && unindentedLine[i] in '0'..'9') i++
         if (i == 0 || i >= unindentedLine.length || unindentedLine[i] != '.') return false
         return i + 1 == unindentedLine.length ||
-            (i + 2 == unindentedLine.length && isSpaceOrNbsp(unindentedLine[i + 1]))
+            (i + 2 == unindentedLine.length && isSpace(unindentedLine[i + 1]))
     }
 
     private fun isBlockquotePrefixOnly(fullLineText: String): Boolean {
         if (fullLineText.length !in 1..2) return false
         if (fullLineText[0] != '>') return false
-        return fullLineText.length == 1 || isSpaceOrNbsp(fullLineText[1])
+        return fullLineText.length == 1 || isSpace(fullLineText[1])
     }
 
     fun isBlockStyle(style: MarkupStyle): Boolean {
@@ -233,7 +233,7 @@ internal object BlockStyleManager {
                     val prefix = if (unindentedLine.isNotEmpty()) {
                         val firstChar = unindentedLine[0]
                         if (firstChar == '-' || firstChar == '*' || firstChar == '•') {
-                            if (unindentedLine.length >= 2 && isSpaceOrNbsp(unindentedLine[1])) {
+                            if (unindentedLine.length >= 2 && isSpace(unindentedLine[1])) {
                                 unindentedLine.take(2)
                             } else {
                                 "$firstChar "

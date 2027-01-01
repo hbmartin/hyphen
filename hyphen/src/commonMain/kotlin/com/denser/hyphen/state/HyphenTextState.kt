@@ -88,10 +88,7 @@ class HyphenTextState(
 
     /** The current plain text content of the editor, with all Markdown syntax stripped. */
     val text: String
-        get() {
-            val raw = textFieldState.text.toString()
-            return if (raw.indexOf('\u00A0') == -1) raw else raw.replace('\u00A0', ' ')
-        }
+        get() = textFieldState.text.toString()
 
     /** The current cursor position or selected range within [text]. */
     val selection: TextRange get() = textFieldState.selection
@@ -268,10 +265,7 @@ class HyphenTextState(
             finalDisplay = "$finalDisplay$endMarker"
         }
 
-        val trailingSpace = if (active.config.addSpaceOnCompletion) {
-            val isAtLineEnd = end == text.length || (end < text.length && text[end] == '\n')
-            if (isAtLineEnd) "\u00A0" else " "
-        } else ""
+        val trailingSpace = if (active.config.addSpaceOnCompletion) " " else ""
         val actualDisplay = "$finalDisplay$trailingSpace"
         
         saveSnapshot(force = true)
@@ -514,42 +508,13 @@ class HyphenTextState(
         } else false
 
         val insertedChar = if (rawLengthDifference == 1 && cursorPosition > 0) newText[cursorPosition - 1] else null
-        val isSpaceInsertion = !isNewlineInsertion && cursorPosition > 0 && newText[cursorPosition - 1] == ' '
         val isLikelyComposing = insertedChar != null && insertedChar.code > 0x7F
 
-        val scanStart: Int
-        val scanEnd: Int
-        if (kotlin.math.abs(rawLengthDifference) > 1) {
-            val editStart = if (rawLengthDifference > 0) cursorPosition - rawLengthDifference else cursorPosition
-            scanStart = BlockStyleManager.lineStartAt(newText, editStart)
-            val editEnd = if (rawLengthDifference > 0) cursorPosition else cursorPosition - rawLengthDifference
-            scanEnd = newText.indexOf('\n', editEnd.coerceAtMost(newText.length)).let { if (it == -1) newText.length else it }
-        } else {
-            scanStart = BlockStyleManager.lineStartAt(newText, cursorPosition)
-            scanEnd = newText.indexOf('\n', cursorPosition).let { if (it == -1) newText.length else it }
-        }
-
+        // A space at the end of a line is shown as a non-breaking space so that it takes up
+        // room when the line wraps. That is done where the text is drawn (VisualTransform):
+        // the text itself keeps the space, and a non-breaking space in it is the file's own.
         var modified = false
         val savedSelection = buffer.selection
-        if (!isSpaceInsertion) {
-            val safeScanEnd = scanEnd.coerceAtMost(newText.length)
-            for (i in safeScanEnd - 1 downTo scanStart) {
-                val ch = newText[i]
-                if (ch == '\u00A0') {
-                    val isStillAtLineEnd = i + 1 == newText.length || newText[i + 1] == '\n'
-                    if (!isStillAtLineEnd) {
-                        buffer.replace(i, i + 1, " ")
-                        modified = true
-                    }
-                } else if (ch == ' ' && isNewlineInsertion) {
-                    val isAtLineEnd = i + 1 == newText.length || newText[i + 1] == '\n'
-                    if (isAtLineEnd) {
-                        buffer.replace(i, i + 1, "\u00A0")
-                        modified = true
-                    }
-                }
-            }
-        }
 
         if (buffer.asCharSequence().indexOf('\r') != -1) {
             val cleanedText = normalizeLineEndings(buffer.asCharSequence().toString())
@@ -1599,7 +1564,7 @@ class HyphenTextState(
         }
         
         val serialized = MarkdownSerializer.serialize(textFieldState.text.toString(), exportSpans, safeStart, safeEnd)
-        val result = if (serialized.indexOf('\u00A0') == -1) serialized else serialized.replace('\u00A0', ' ')
+        val result = serialized
 
         if (safeStart == 0 && safeEnd == docLen) {
             _cachedMarkdown = result
@@ -1658,16 +1623,13 @@ class HyphenTextState(
     }
 
     /**
-     * Spans as a set, without unfinished mentions, with line-end spaces as plain spaces, and
-     * without the markers they were written with: those are not on screen.
+     * Spans as a set, without unfinished mentions and without the markers they were written
+     * with: those are not on screen.
      */
     private fun comparableSpans(spans: List<MarkupStyleRange>): Set<MarkupStyleRange> =
         spans.mapNotNullTo(LinkedHashSet()) { span ->
             when (val style = span.style) {
                 is MarkupStyle.Mention -> if (style.id.isEmpty()) null else span
-                is MarkupStyle.Passthrough ->
-                    if (style.rawMarkdown.indexOf('\u00A0') == -1) span
-                    else span.copy(style = MarkupStyle.Passthrough(style.rawMarkdown.replace('\u00A0', ' ')))
                 else -> if (span.origin == null) span else span.copy(origin = null)
             }
         }

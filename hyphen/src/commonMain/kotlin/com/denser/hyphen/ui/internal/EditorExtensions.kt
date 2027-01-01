@@ -215,7 +215,7 @@ internal fun processMarkdownInput(
             if (isBlockquote) {
                 val lineEnd = BlockStyleManager.lineEndAt(previousText, lineStart)
                 val lineText = previousText.substring(lineStart, lineEnd)
-                val isPrefixOnly = lineText == "> " || lineText == ">\u00A0"
+                val isPrefixOnly = lineText == "> "
                 if (isPrefixOnly && cursorBefore >= lineStart && cursorBefore <= lineStart + lineText.length) {
                     buffer.insert(lineStart - 1, "\n")
                     buffer.replace(lineStart, lineStart + lineText.length, "")
@@ -231,7 +231,7 @@ internal fun processMarkdownInput(
         if (state.isStyleAt(contentStart, MarkupStyle.Blockquote) && cursorBefore == contentStart + 2) {
             if (contentStart < buffer.length && buffer.asCharSequence()[contentStart] == '>') {
                 val hasSpace = contentStart + 1 < buffer.length &&
-                    (buffer.asCharSequence()[contentStart + 1] == ' ' || buffer.asCharSequence()[contentStart + 1] == '\u00A0')
+                    buffer.asCharSequence()[contentStart + 1] == ' '
                 if (!hasSpace) {
                     buffer.replace(contentStart, contentStart + 1, "")
                 }

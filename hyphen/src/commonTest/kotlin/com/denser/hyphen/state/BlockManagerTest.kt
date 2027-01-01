@@ -334,13 +334,25 @@ class BlockStyleManagerTest {
     }
 
     @Test
-    fun `hasBlockStyle and prefix helpers support nbsp, alternate bullets, and reject 1) paren lists`() {
-        val text = "•\u00A0Unicode bullet\n*\u00A0[x]\u00A0Checked nbsp\n>\u00A0Nbsp quote\n1) Not dot ordered"
+    fun `hasBlockStyle and prefix helpers support alternate bullets, and reject 1) paren lists`() {
+        val text = "• Unicode bullet\n* [x] Checked star\n> Plain quote\n1) Not dot ordered"
 
         assertTrue(BlockStyleManager.hasBlockStyle(text, TextRange(3), MarkupStyle.BulletList))
         assertTrue(BlockStyleManager.hasBlockStyle(text, TextRange(20), MarkupStyle.CheckboxChecked))
         assertTrue(BlockStyleManager.hasBlockStyle(text, TextRange(40), MarkupStyle.Blockquote))
         assertFalse(BlockStyleManager.hasBlockStyle(text, TextRange(55), MarkupStyle.OrderedList))
+    }
+
+    @Test
+    fun `a non-breaking space after a marker does not make a list`() {
+        // Markdown asks for a space or a tab after a list marker. A non-breaking space is
+        // text: the editor no longer puts one there itself, so one in a file is the file's.
+        val text = "-\u00A0not a bullet\n*\u00A0[x]\u00A0not a task\n1.\u00A0not ordered"
+
+        assertFalse(BlockStyleManager.hasBlockStyle(text, TextRange(3), MarkupStyle.BulletList))
+        assertFalse(BlockStyleManager.hasBlockStyle(text, TextRange(20), MarkupStyle.CheckboxChecked))
+        assertFalse(BlockStyleManager.hasBlockStyle(text, TextRange(20), MarkupStyle.BulletList))
+        assertFalse(BlockStyleManager.hasBlockStyle(text, TextRange(40), MarkupStyle.OrderedList))
     }
 
     @Test

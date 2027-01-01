@@ -260,7 +260,7 @@ object EditorRules {
                 return "raw block ${span.start}..${span.end} runs past the text (${screen.length})"
             }
             val covered = screen.substring(span.start, span.end)
-            if (withoutNbsp(covered) != withoutNbsp(raw)) {
+            if (covered != raw) {
                 return "on screen: ${EditScript.quote(covered)}\nwill save: ${EditScript.quote(raw)}"
             }
         }
@@ -333,7 +333,6 @@ object EditorRules {
                 ),
             )
 
-    private fun withoutNbsp(text: String): String = text.replace('\u00A0', ' ')
 
     fun describeDifference(expected: EditorView, actual: EditorView): String = buildString {
         if (expected.text != actual.text) {

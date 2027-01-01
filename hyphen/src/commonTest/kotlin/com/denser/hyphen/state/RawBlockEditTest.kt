@@ -140,11 +140,12 @@ class RawBlockEditTest {
     }
 
     @Test
-    fun serializerTreatsTheEditorsLineEndSpaceAsTheStoredSpace() {
-        // The editor shows a trailing space as a non-breaking space; the file has a space.
-        val text = "<div>\u00A0\n</div>"
-        val spans = listOf(MarkupStyleRange(MarkupStyle.Passthrough("<div> \n</div>"), 0, text.length))
-        assertEquals("<div> \n</div>", MarkdownSerializer.serialize(text, spans))
+    fun aNonBreakingSpaceInARawBlockIsTheFilesOwn() {
+        val source = "<div>\u00A0\n</div>"
+        assertEquals(source, HyphenTextState(source).toMarkdown())
+        // A stored copy that has a plain space there no longer describes the text.
+        val stale = listOf(MarkupStyleRange(MarkupStyle.Passthrough("<div> \n</div>"), 0, source.length))
+        assertEquals(source, MarkdownSerializer.serialize(source, stale))
     }
 
     @Test
@@ -157,7 +158,7 @@ class RawBlockEditTest {
     @Test
     fun storedCopyComparison() {
         assertTrue(MarkdownSerializer.matchesStoredRaw("ab cd", 0, 5, "ab cd"))
-        assertTrue(MarkdownSerializer.matchesStoredRaw("ab\u00A0cd", 0, 5, "ab cd"))
+        assertTrue(!MarkdownSerializer.matchesStoredRaw("ab\u00A0cd", 0, 5, "ab cd"), "a non-breaking space is not a space")
         assertTrue(MarkdownSerializer.matchesStoredRaw("xxab", 2, 4, "ab"))
         assertTrue(!MarkdownSerializer.matchesStoredRaw("ab cd", 0, 4, "ab cd"), "shorter on screen")
         assertTrue(!MarkdownSerializer.matchesStoredRaw("ab cd", 0, 5, "ab cx"), "different letter")

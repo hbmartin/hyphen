@@ -446,20 +446,20 @@ class HyphenTextStateTest {
     }
 
     @Test
-    fun `dragging selection over a completed mention does not delete it when non-breaking spaces are present`() {
+    fun `dragging selection over a completed mention does not delete it`() {
         val triggerConfigs = listOf(TriggerConfig(trigger = "@", scheme = "mention"))
         val state = HyphenTextState("", triggerConfigs)
         state.isFocused = true
 
-        // Complete a mention with a trailing non-breaking space (so text is "@Alice\u00A0")
+        // Complete a mention with a trailing space (so text is "@Alice ")
         state.textFieldState.edit {
             replace(0, 0, "@Al")
             selection = TextRange(3)
             state.processInput(this)
         }
-        state.completeMention("123", "@Alice") // Replaces "@Al" with "@Alice\u00A0"
+        state.completeMention("123", "@Alice") // Replaces "@Al" with "@Alice "
 
-        assertEquals("@Alice\u00A0", state.textFieldState.text.toString())
+        assertEquals("@Alice ", state.textFieldState.text.toString())
         assertEquals(1, state.spans.size)
 
         // Simulate dragging selection: change selection to select the mention (0..5) without text changes
@@ -469,7 +469,7 @@ class HyphenTextStateTest {
         }
 
         // Verify the mention was NOT deleted
-        assertEquals("@Alice\u00A0", state.textFieldState.text.toString())
+        assertEquals("@Alice ", state.textFieldState.text.toString())
         assertEquals(1, state.spans.size)
     }
 

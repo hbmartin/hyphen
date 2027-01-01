@@ -590,10 +590,10 @@ internal object JetBrainsMarkdownEngine {
 
             val hasLeadingQuoteWithSpace = lineStart + 1 < lineEnd &&
                 ctx.rawText[lineStart] == '>' &&
-                (ctx.rawText[lineStart + 1] == ' ' || ctx.rawText[lineStart + 1] == '\u00A0' || ctx.rawText[lineStart + 1] == '\t')
+                (ctx.rawText[lineStart + 1] == ' ' || ctx.rawText[lineStart + 1] == '\t')
             val isEmptyQuoteContinuation = quoteActive && lineStart < lineEnd &&
                 ctx.rawText[lineStart] == '>' &&
-                (lineStart + 1 == lineEnd || ctx.rawText.substring(lineStart + 1, lineEnd).all { it == ' ' || it == '\t' || it == '\u00A0' })
+                (lineStart + 1 == lineEnd || ctx.rawText.substring(lineStart + 1, lineEnd).all { it == ' ' || it == '\t' })
 
             if (hasLeadingQuoteWithSpace || isEmptyQuoteContinuation) {
                 quoteActive = true
@@ -816,5 +816,5 @@ internal object JetBrainsMarkdownEngine {
             url.startsWith("https://", ignoreCase = true) ||
             url.startsWith("mailto:", ignoreCase = true)
 
-    private fun isHeadingSepChar(c: Char): Boolean = c == ' ' || c == '\t' || c == '\u00A0'
+    private fun isHeadingSepChar(c: Char): Boolean = c == ' ' || c == '\t'
 }

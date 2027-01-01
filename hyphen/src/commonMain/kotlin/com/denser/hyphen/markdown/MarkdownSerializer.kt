@@ -34,21 +34,9 @@ object MarkdownSerializer {
         return serialize(selectedText, selectedSpans)
     }
 
-    /**
-     * True when [raw] is the text between [start] and [end], counting a non-breaking space
-     * and a space as the same character (the editor swaps one for the other at line ends).
-     */
-    internal fun matchesStoredRaw(text: CharSequence, start: Int, end: Int, raw: String): Boolean {
-        if (end - start != raw.length) return false
-        for (i in raw.indices) {
-            val onScreen = text[start + i]
-            val stored = raw[i]
-            if (onScreen != stored && !(isSpaceLike(onScreen) && isSpaceLike(stored))) return false
-        }
-        return true
-    }
-
-    private fun isSpaceLike(c: Char): Boolean = c == ' ' || c == '\u00A0'
+    /** True when [raw] is exactly the text between [start] and [end]. */
+    internal fun matchesStoredRaw(text: CharSequence, start: Int, end: Int, raw: String): Boolean =
+        regionEquals(text, start, end, raw)
 
     fun serialize(text: String, spans: List<MarkupStyleRange>): String {
         val passthroughSpans = spans

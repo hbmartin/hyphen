@@ -30,7 +30,7 @@ class EditorExtensionsTest {
 
         val resultingText = bufferState.text.toString()
         assertTrue(
-            resultingText.contains("- Item 1\n-\u00A0"),
+            resultingText.contains("- Item 1\n- "),
             "Expected SmartEnter to intercept the newline and insert a new bullet point, but got: $resultingText"
         )
     }
@@ -50,7 +50,7 @@ class EditorExtensionsTest {
 
         val resultingText = bufferState.text.toString()
         assertTrue(
-            resultingText.contains("- Item 1\n-\u00A0"),
+            resultingText.contains("- Item 1\n- "),
             "Expected SmartEnter to intercept the newline and insert a new bullet point, but got: $resultingText"
         )
     }
@@ -70,7 +70,7 @@ class EditorExtensionsTest {
 
         val resultingText = bufferState.text.toString()
         assertEquals(
-            "- [ ] Task 1\n- [ ]\u00A0",
+            "- [ ] Task 1\n- [ ] ",
             resultingText,
             "Expected SmartEnter to append a new unchecked checkbox."
         )
@@ -91,7 +91,7 @@ class EditorExtensionsTest {
 
         val resultingText = bufferState.text.toString()
         assertEquals(
-            "- [x] Done task\n- [ ]\u00A0",
+            "- [x] Done task\n- [ ] ",
             resultingText,
             "Expected SmartEnter on a checked task to append a new UNCHECKED checkbox."
         )
@@ -134,7 +134,7 @@ class EditorExtensionsTest {
 
         val resultingText = bufferState.text.toString()
         assertEquals(
-            "1. First step\n2.\u00A0",
+            "1. First step\n2. ",
             resultingText,
             "Expected SmartEnter to increment the ordered list number to 2."
         )
@@ -176,7 +176,7 @@ class EditorExtensionsTest {
 
         val resultingText = bufferState.text.toString()
         assertEquals(
-            "> Quote\n>\u00A0",
+            "> Quote\n> ",
             resultingText,
             "Expected SmartEnter to append a new blockquote prefix."
         )

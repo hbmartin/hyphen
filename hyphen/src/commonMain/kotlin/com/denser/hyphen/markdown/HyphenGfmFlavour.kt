@@ -179,51 +179,24 @@ internal class HyphenConstraints private constructor(
     }
 }
 
+/**
+ * The text the parser reads: a line that starts with the bullet character the editor draws
+ * ("• ") is read as a list item. Every other character is the file's own and is left alone,
+ * so the result has the same length and the same offsets as [source].
+ */
 internal fun normalizeMarkdownInput(source: String): String {
-    var needsNormalization = false
+    if (source.indexOf('•') == -1) return source
+    var chars: CharArray? = null
     var i = 0
     while (i < source.length) {
         var j = i
-        while (j < source.length && (source[j] == ' ' || source[j] == '\t')) {
-            j++
+        while (j < source.length && (source[j] == ' ' || source[j] == '\t')) j++
+        if (j + 1 < source.length && source[j] == '•' && source[j + 1] == ' ') {
+            val array = chars ?: source.toCharArray().also { chars = it }
+            array[j] = '-'
         }
-        if (j + 1 < source.length &&
-            source[j] == '•' &&
-            (source[j + 1] == ' ' || source[j + 1] == '\u00A0')
-        ) {
-            needsNormalization = true
-            break
-        }
-        while (i < source.length && source[i] != '\n') {
-            if (source[i] == '\u00A0') {
-                needsNormalization = true
-                break
-            }
-            i++
-        }
-        if (needsNormalization) break
-        i++
+        val lineEnd = source.indexOf('\n', j)
+        i = if (lineEnd == -1) source.length else lineEnd + 1
     }
-    if (!needsNormalization) return source
-
-    val chars = source.toCharArray()
-    i = 0
-    while (i < chars.size) {
-        var j = i
-        while (j < chars.size && (chars[j] == ' ' || chars[j] == '\t')) {
-            j++
-        }
-        if (j + 1 < chars.size &&
-            chars[j] == '•' &&
-            (chars[j + 1] == ' ' || chars[j + 1] == '\u00A0')
-        ) {
-            chars[j] = '-'
-        }
-        while (i < chars.size && chars[i] != '\n') {
-            if (chars[i] == '\u00A0') chars[i] = ' '
-            i++
-        }
-        i++
-    }
-    return chars.concatToString()
+    return chars?.concatToString() ?: source
 }
