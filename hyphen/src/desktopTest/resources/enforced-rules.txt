@@ -3,5 +3,17 @@
 # One rule name per line. A rule is listed once the last known fault class that breaks it
 # is fixed; until then random inputs keep finding the known faults, and those are tracked
 # as saved cases in regressions/ instead. See docs/testing.md.
+
+NoThrow                # rule 1: gate 1
+RawBlocksCurrent       # rule 5: gate 1
+OpenSaveIdentical      # rule 2
+SaveReopenSaveStable   # rule 3
+UndoRedoExact          # rule 7
+
+# Not listed yet, and measured by the survey in EditorPropertyTest instead:
 #
-# Nothing is listed yet: on unmodified library code every rule has a known fault.
+# MatchesFreshLoad (rule 4). About one generated case in eight still ends in a state that
+#   a save does not read back as shown: styles that typing leaves where Markdown cannot
+#   write them, a line whose meaning depends on the line above it, and blocks inside
+#   quotes, which are read as text until phase 4. checkSave() reports each of these.
+# EditStaysInBlock (rule 6). About one case in 500.

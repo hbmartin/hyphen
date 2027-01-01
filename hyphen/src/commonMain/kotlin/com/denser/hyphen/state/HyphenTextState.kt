@@ -1286,7 +1286,7 @@ class HyphenTextState(
      * - A style Markdown cannot write where it was asked for. A closing marker cannot come
      *   between punctuation and a letter, so `(note)s` with only `(note)` in bold has no
      *   Markdown. Widening the selection to the whole word is the way round it.
-     * - A heading on a quote line.
+     * - A heading on a quote line, or on a line of nothing but spaces.
      *
      * @param style The [MarkupStyle] to toggle.
      * @return `true` when the style was put on, taken off, or set for the next characters.
@@ -2354,6 +2354,9 @@ class HyphenTextState(
             // A heading inside a quote is read as text until quotes can hold blocks, so a
             // heading put on a quote line would save as a heading that swallowed the quote.
             if (isQuoteLine(startLine)) return false
+            // Nor on a line of nothing but spaces: a file keeps no spaces before a
+            // heading's text, so the heading would not open as it is shown.
+            if (startLine < endLine && isBlankLine(text, startLine, endLine)) return false
             minOf(headingStartOfLine(text, startLine, _spans), endLine) to endLine
         } else {
             resolvedSelection()

@@ -184,7 +184,9 @@ Three things generate cases. All build a note from Markdown pieces (including fr
 
 **Which rules fail the build.** Random tests fail only on the rules named in `hyphen/src/desktopTest/resources/enforced-rules.txt`. A rule is added there when the last known fault that breaks it is fixed. Until then random inputs would only keep finding faults that are already saved, and the build could never be green. `-Phyphen.rules=all` or `-Phyphen.rules=1,5` overrides the file for one run.
 
-`EditorPropertyTest.surveyOfAllRules` never fails. It counts which rule breaks first and how often, and writes `property-survey.txt` with reduced examples.
+Rules 1, 2, 3, 5 and 7 are enforced. Rules 4 and 6 are not yet: about one generated case in eight still ends in a state that a save does not read back as shown, and one in 500 changes text outside its block. `checkSave()` reports every such state before a file is written.
+
+`EditorPropertyTest.surveyOfAllRules` never fails. It counts which rule breaks first and how often, counts the same failures by the kind of edit that broke the rule, and writes `property-survey.txt`. One reduced example of each of the commonest kinds goes to `build/reports/hyphen/survey-failures/`; `-Phyphen.survey.examples=30` asks for more, and `-Phyphen.survey.seconds=60` for a longer run.
 
 ```bash
 ./gradlew :hyphen:desktopTest --tests '*EditorPropertyTest*' -Phyphen.seed=20260101 -Phyphen.property.seconds=300

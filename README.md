@@ -467,7 +467,7 @@ val clipboard = LocalHyphenRawClipboard.current ?: LocalClipboard.current
 | `suggestionSelectedIndex`     | `Int`                       | The index of the currently highlighted suggestion in the autocomplete menu.                |
 | `suggestionCount`             | `Int`                       | Total number of suggestions currently available (must be set by the custom menu).          |
 | `suggestionSelectionRequested`| `Boolean`                   | Set to `true` when Enter is pressed on an active trigger to request selection completion.  |
-| `toggleStyle(style)`          | `Unit`                      | Toggles an inline or block style on the current selection.                                 |
+| `toggleStyle(style)`          | `Boolean`                   | Toggles an inline or block style on the current selection. `false` when Markdown cannot write the style there, so nothing changed. |
 | `toggleCheckbox(index?)`      | `Unit`                      | Toggles the checked/unchecked state of checkboxes in the selection or at a specific index. |
 | `clearAllStyles()`            | `Unit`                      | Removes all inline formatting from the selection; suppresses at cursor.                    |
 | `toggleLink()`                | `Unit`                      | Wraps selection in a link, or opens an existing link at the cursor for editing.            |
