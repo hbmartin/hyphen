@@ -117,13 +117,22 @@ class SaveGuardTest {
         // The editor holds a literal star-wrapped word as plain text; saved as it is, that
         // text reads back as italic, without the stars.
         val state = HyphenTextState("plain")
-        val saved = "plain *word*"
-        state.textFieldState.edit { replace(0, length, saved) }
-        val check = state.checkSave()
+        val shown = "plain *word*"
+        state.textFieldState.edit { replace(0, length, shown) }
+        val check = state.checkSave(shown)
         assertIs<SaveCheck.TextDiffers>(check)
         assertEquals(6, check.offset)
         assertEquals("plain *word*", check.inEditor)
         assertEquals("plain word", check.whenReopened)
+    }
+
+    @Test
+    fun theEditorsOwnSaveOfSuchTextReadsBackTheSame() {
+        // Saving writes the stars with backslashes, so they are still stars when reopened.
+        val state = HyphenTextState("plain")
+        state.textFieldState.edit { replace(0, length, "plain *word*") }
+        assertEquals("plain \\*word\\*", state.toMarkdown())
+        assertEquals(SaveCheck.Matches, state.checkSave())
     }
 
     @Test

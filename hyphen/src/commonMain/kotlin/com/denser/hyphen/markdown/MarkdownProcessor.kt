@@ -36,14 +36,60 @@ internal object MarkdownProcessor {
      */
     internal var beforeRead: ((CharSequence) -> Unit)? = null
 
+    /**
+     * How backslashes are treated when text is read.
+     *
+     * A file writes `\*` for a `*` that is only a character. The editor shows such a
+     * character without its backslash, so the two kinds of text that are read need
+     * different treatment:
+     *
+     * - [FromFile]: the text of a file. A backslash before a punctuation character is an
+     *   escape: it is taken out of the text and the character is marked
+     *   [MarkupStyle.Escaped].
+     * - [shielding]: the editor's own text. No backslash in it is an escape (one that is
+     *   there is a backslash the writer typed), and the characters at the given places
+     *   came from escapes, so they must not be read as markers.
+     * - [None]: text that is read as it is.
+     */
+    class Escapes private constructor(
+        /** True when a backslash before a punctuation character is an escape. */
+        val read: Boolean,
+        /** Places of characters that are never markers, in rising order. */
+        val shielded: IntArray,
+    ) {
+        /** The same for the part of the text from [start] to [end], counted from [start]. */
+        fun within(start: Int, end: Int): Escapes {
+            if (shielded.isEmpty()) return this
+            var count = 0
+            for (place in shielded) if (place in start until end) count++
+            if (count == 0) return if (read) FromFile else None
+            val local = IntArray(count)
+            var next = 0
+            for (place in shielded) if (place in start until end) local[next++] = place - start
+            return Escapes(read, local)
+        }
+
+        companion object {
+            val None = Escapes(read = false, shielded = IntArray(0))
+            val FromFile = Escapes(read = true, shielded = IntArray(0))
+
+            fun shielding(places: IntArray): Escapes = if (places.isEmpty()) None else Escapes(false, places)
+        }
+    }
+
+    /** True for the characters a backslash can escape: ASCII punctuation. */
+    fun isEscapable(c: Char): Boolean =
+        c in '!'..'/' || c in ':'..'@' || c in '['..'`' || c in '{'..'~'
+
     fun process(
         rawText: String,
         cursorPosition: Int = 0,
         triggerConfigs: List<TriggerConfig> = emptyList(),
         parseRange: IntRange? = null,
+        escapes: Escapes = Escapes.None,
     ): ProcessResult? {
         beforeRead?.invoke(rawText)
-        return JetBrainsMarkdownEngine.process(rawText, cursorPosition, triggerConfigs, parseRange)
+        return JetBrainsMarkdownEngine.process(rawText, cursorPosition, triggerConfigs, parseRange, escapes)
     }
 
     fun processIncremental(
@@ -51,9 +97,10 @@ internal object MarkdownProcessor {
         cursorPosition: Int = 0,
         triggerConfigs: List<TriggerConfig> = emptyList(),
         parseRange: IntRange? = null,
+        escapes: Escapes = Escapes.None,
     ): IncrementalResult? {
         beforeRead?.invoke(rawText)
-        return JetBrainsMarkdownEngine.processIncremental(rawText, cursorPosition, triggerConfigs, parseRange)
+        return JetBrainsMarkdownEngine.processIncremental(rawText, cursorPosition, triggerConfigs, parseRange, escapes)
     }
 
     internal class DeletionMapper(deletions: List<IntRange>) {

@@ -386,7 +386,7 @@ class HyphenTextState(
 
     init {
         val normalizedInitial = normalizeSource(initialText)
-        val markdownResult = readMarkdown { MarkdownProcessor.process(normalizedInitial, 0, triggerConfigs) }
+        val markdownResult = readMarkdown { readFile(normalizedInitial) }
         if (markdownResult != null) {
             textFieldState.edit {
                 replace(0, length, markdownResult.cleanText)
@@ -410,6 +410,42 @@ class HyphenTextState(
         cleanText = result?.cleanText ?: normalized,
         spans = _spans.toList(),
     )
+
+    /** Reads the text of a file, in which a backslash before a punctuation character is an escape. */
+    private fun readFile(normalized: String): MarkdownProcessor.ProcessResult? =
+        MarkdownProcessor.process(normalized, 0, triggerConfigs, escapes = MarkdownProcessor.Escapes.FromFile)
+
+    /**
+     * How the editor's own [text] is read when [spans] are its styles. Two kinds of
+     * characters are never markers, however the text around them changes: those a file
+     * wrote with a backslash, and the punctuation inside a code span. Both are only
+     * characters on screen, and reading them as markers would restyle text nobody touched:
+     * the code `a*b*c` would turn into code around an italic b.
+     */
+    private fun shieldFor(spans: List<MarkupStyleRange>, text: CharSequence): MarkdownProcessor.Escapes {
+        var places: IntArray? = null
+        var count = 0
+        fun add(place: Int) {
+            var array = places ?: IntArray(16).also { places = it }
+            if (count == array.size) array = array.copyOf(count * 2).also { places = it }
+            array[count++] = place
+        }
+        for (span in spans) {
+            when (span.style) {
+                is MarkupStyle.Escaped ->
+                    for (place in span.start until span.end.coerceAtMost(text.length)) add(place)
+                is MarkupStyle.InlineCode ->
+                    for (place in span.start.coerceAtLeast(0) until span.end.coerceAtMost(text.length)) {
+                        if (MarkdownProcessor.isEscapable(text[place])) add(place)
+                    }
+                else -> {}
+            }
+        }
+        val found = places ?: return MarkdownProcessor.Escapes.None
+        val sorted = found.copyOf(count)
+        sorted.sort()
+        return MarkdownProcessor.Escapes.shielding(sorted)
+    }
 
     /** Brings the ledger up to date with the text, marking what changed since it last was. */
     private fun syncLedger() {
@@ -722,8 +758,20 @@ class HyphenTextState(
             }
         }.orEmpty()
 
+        val shield = if (safeSpans.none { it.style is MarkupStyle.Escaped || it.style is MarkupStyle.InlineCode }) {
+            MarkdownProcessor.Escapes.None
+        } else {
+            shieldFor(
+                SpanManager.shiftSpans(
+                    safeSpans.filter { it.style is MarkupStyle.Escaped || it.style is MarkupStyle.InlineCode },
+                    changeOrigin,
+                    rawLengthDifference,
+                ),
+                newText,
+            )
+        }
         val markdownResult = readMarkdown {
-            MarkdownProcessor.processIncremental(newText, cursorPosition, triggerConfigs, parseRange)
+            MarkdownProcessor.processIncremental(newText, cursorPosition, triggerConfigs, parseRange, shield)
         }
         var updatedSpans: List<MarkupStyleRange>
 
@@ -1037,7 +1085,8 @@ class HyphenTextState(
         val updatedSpans = _spans.flatMap { span ->
             val preserve = BlockStyleManager.isBlockStyle(span.style) ||
                 span.style is MarkupStyle.Mention ||
-                span.style is MarkupStyle.Passthrough
+                span.style is MarkupStyle.Passthrough ||
+                span.style is MarkupStyle.Escaped
             if (preserve) listOf(span) else SpanManager.subtractRange(span, selStart, selEnd)
         }
 
@@ -1353,7 +1402,9 @@ class HyphenTextState(
 
     private fun reparseAfterCodeFenceToggle(baseSpans: List<MarkupStyleRange>, cursor: Int) {
         val currentText = text
-        val result = readMarkdown { MarkdownProcessor.process(currentText, cursor, triggerConfigs) }
+        val result = readMarkdown {
+            MarkdownProcessor.process(currentText, cursor, triggerConfigs, escapes = shieldFor(baseSpans, currentText))
+        }
         // The whole text is re-read, so raw blocks come from the re-read alone.
         val nonBlockBase = baseSpans.filterNot {
             BlockStyleManager.isBlockStyle(it.style) || it.style is MarkupStyle.Passthrough
@@ -1708,7 +1759,6 @@ class HyphenTextState(
     private fun writeRun(text: String, spans: List<MarkupStyleRange>): String {
         val serializer = MarkdownSerializer
         val placed = serializer.serialize(text, spans, MarkdownSerializer.Markers.Checked)
-        if (spans.isEmpty()) return placed
 
         val tried = ArrayList<String>(5)
         fun accepts(candidate: String): Boolean {
@@ -1724,6 +1774,11 @@ class HyphenTextState(
             )
             if (accepts(asWritten)) return asWritten
         }
+        if (spans.isEmpty()) {
+            // Text without styles is written as it is, or with backslashes where it would
+            // be read as more than text.
+            return if (accepts(placed)) placed else writeRunEscaped(text, spans) ?: placed
+        }
         val asStyled = serializer.serialize(
             text, spans, MarkdownSerializer.Markers.Checked, MarkdownSerializer.Placement.AsStyled,
         )
@@ -1737,18 +1792,79 @@ class HyphenTextState(
             text, spans, MarkdownSerializer.Markers.Checked, MarkdownSerializer.Placement.EveryLine,
         )
         if (accepts(everyLine)) return everyLine
-        return placed
+        return writeRunEscaped(text, spans) ?: placed
+    }
+
+    /**
+     * Writes an edited block with backslashes before the characters that would otherwise
+     * be read as markers, or `null` when that does not make it read back as the block.
+     *
+     * What needs a backslash is found by reading the block back: a character of the text
+     * that reading took away was read as a marker, and a marker that reading left in the
+     * text ran into the character beside it (a backtick typed next to a code span makes
+     * two backticks, which open a different span). Each round adds the backslashes the last
+     * reading asked for.
+     */
+    private fun writeRunEscaped(text: String, spans: List<MarkupStyleRange>): String? {
+        var escaped = IntArray(0)
+        repeat(ESCAPE_ROUNDS) {
+            val written = MarkdownSerializer.write(
+                text, spans, MarkdownSerializer.Markers.Checked, MarkdownSerializer.Placement.WhereTheyWork,
+                alsoEscape = escaped, mapped = true,
+            )
+            val read = try {
+                readFile(written.markdown)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return null
+            }
+            if (readBackMatches(read, written.markdown, text, spans)) return written.markdown
+
+            val wanted = sortedSetOf<Int>()
+            for (place in escaped) wanted.add(place)
+            val deletions = read?.rawDeletions.orEmpty()
+            for (deletion in deletions) {
+                written.forEachTextCharIn(deletion.first, deletion.last + 1) { textIndex ->
+                    if (textIndex < text.length && MarkdownProcessor.isEscapable(text[textIndex])) wanted.add(textIndex)
+                }
+            }
+            // A marker that is still in the text: the characters on both sides of it.
+            var next = 0
+            for (run in written.insertedAt.indices) {
+                val start = written.startOfRun(run)
+                val end = start + written.insertedLength[run]
+                while (next < deletions.size && deletions[next].last < start) next++
+                val taken = next < deletions.size && deletions[next].first <= start && deletions[next].last >= end - 1
+                if (taken) continue
+                val at = written.insertedAt[run]
+                if (at > 0 && MarkdownProcessor.isEscapable(text[at - 1])) wanted.add(at - 1)
+                if (at < text.length && MarkdownProcessor.isEscapable(text[at])) wanted.add(at)
+            }
+            if (wanted.size == escaped.size) return null
+            escaped = wanted.toIntArray()
+        }
+        return null
     }
 
     /** True when reading [markdown] gives [text] with [spans]. */
     private fun readsBackAs(markdown: String, text: String, spans: List<MarkupStyleRange>): Boolean {
         val result = try {
-            MarkdownProcessor.process(markdown, 0, triggerConfigs)
+            readFile(markdown)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             return false
         }
+        return readBackMatches(result, markdown, text, spans)
+    }
+
+    private fun readBackMatches(
+        result: MarkdownProcessor.ProcessResult?,
+        markdown: String,
+        text: String,
+        spans: List<MarkupStyleRange>,
+    ): Boolean {
         if ((result?.cleanText ?: markdown) != text) return false
         val read = if (result == null) emptyList() else SpanManager.consolidateSpans(result.newSpans)
         return comparableSpans(read, text) == comparableSpans(spans, text)
@@ -1805,8 +1921,8 @@ class HyphenTextState(
     }
 
     /**
-     * Spans as a set, without unfinished mentions and without the markers they were written
-     * with: those are not on screen. Inline styles are compared as saving places their
+     * Spans as a set, without unfinished mentions, without the markers they were written
+     * with and without the marks on escaped characters: those are not on screen. Inline styles are compared as saving places their
      * markers ([MarkdownSerializer.asSaved]), so a style does not differ from itself by
      * also covering a line end, a space at its edge or a list marker.
      */
@@ -1814,6 +1930,8 @@ class HyphenTextState(
         MarkdownSerializer.asSaved(spans, text).mapNotNullTo(LinkedHashSet()) { span ->
             when (val style = span.style) {
                 is MarkupStyle.Mention -> if (style.id.isEmpty()) null else span
+                // Which characters are saved with a backslash does not show.
+                is MarkupStyle.Escaped -> null
                 else -> if (span.origin == null) span else span.copy(origin = null)
             }
         }
@@ -1826,7 +1944,7 @@ class HyphenTextState(
     fun setMarkdown(markdown: String) {
         val normalized = normalizeSource(markdown)
         parseFailure = null
-        val markdownResult = readMarkdown { MarkdownProcessor.process(normalized, 0, triggerConfigs) }
+        val markdownResult = readMarkdown { readFile(normalized) }
         applyLoadedMarkdown(markdown, normalized, markdownResult)
     }
 
@@ -1850,7 +1968,7 @@ class HyphenTextState(
         var failure: Exception? = null
         val markdownResult = withContext(Dispatchers.Default) {
             try {
-                MarkdownProcessor.process(normalized, 0, triggerConfigs)
+                readFile(normalized)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
@@ -1917,7 +2035,7 @@ class HyphenTextState(
 
     private fun mergeBlockSpansFromMarkdown(baseSpans: List<MarkupStyleRange>, cursor: Int) {
         val current = textFieldState.text
-        val result = readMarkdown { MarkdownProcessor.process(text, cursor) }
+        val result = readMarkdown { MarkdownProcessor.process(text, cursor, escapes = shieldFor(baseSpans, current)) }
         // The whole text is re-read here, so the re-read decides what is a raw block. A raw
         // block carried over from before would keep the text it held before the change.
         val inlineSpans = baseSpans.filterNot {
@@ -2162,6 +2280,9 @@ class HyphenTextState(
     private companion object {
         /** Characters shown on each side of the first difference in [SaveCheck.TextDiffers]. */
         const val SAVE_CHECK_CONTEXT = 30
+
+        /** How many times a block is read back to find the characters that need a backslash. */
+        const val ESCAPE_ROUNDS = 4
     }
 
     private fun charsEqual(a: CharSequence, b: CharSequence): Boolean {

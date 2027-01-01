@@ -127,4 +127,11 @@ sealed interface MarkupStyle {
      * @property rawMarkdown The raw Markdown string to emit verbatim during serialization.
      */
     data class Passthrough(val rawMarkdown: String) : MarkupStyle
+
+    /**
+     * A character the file writes with a backslash before it, such as the `*` of `\*`, so
+     * that it is read as itself and not as a marker. The editor shows the character without
+     * the backslash and saves it with one. The style changes nothing on screen.
+     */
+    data object Escaped : MarkupStyle
 }

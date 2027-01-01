@@ -18,7 +18,7 @@ internal object SpanManager {
 
         return currentSpans.mapNotNull { span ->
             val isAtomic = span.style is MarkupStyle.Mention || span.style is MarkupStyle.Link ||
-                           span.style is MarkupStyle.Passthrough
+                           span.style is MarkupStyle.Passthrough || span.style is MarkupStyle.Escaped
             
             when {
                 changeStart > span.end || (changeStart == span.end && (isAtomic || !push)) -> span
@@ -195,7 +195,7 @@ internal object SpanManager {
     private fun isAtomic(style: MarkupStyle): Boolean =
         style is MarkupStyle.Mention || style is MarkupStyle.Link ||
             style is MarkupStyle.CheckboxChecked || style is MarkupStyle.CheckboxUnchecked ||
-            style is MarkupStyle.Passthrough
+            style is MarkupStyle.Passthrough || style is MarkupStyle.Escaped
 
     fun toggleStyle(
         currentSpans: List<MarkupStyleRange>,

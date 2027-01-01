@@ -323,7 +323,12 @@ object EditorRules {
      * editor whose bold runs over a line end equals one with bold on both lines.
      */
     private fun normalized(spans: List<MarkupStyleRange>, text: CharSequence): List<MarkupStyleRange> =
-        MarkdownSerializer.asSaved(spans, text).map { MarkdownSerializer.withEffectiveOrigin(it, text) }
+        MarkdownSerializer.asSaved(spans, text)
+            // Which characters are saved with a backslash is not a style on screen; a
+            // character that loses its backslash and changes meaning shows as a difference
+            // in text or in the other styles.
+            .filterNot { it.style is MarkupStyle.Escaped }
+            .map { MarkdownSerializer.withEffectiveOrigin(it, text) }
             .sortedWith(
                 compareBy<MarkupStyleRange>(
                     { it.start }, { it.end }, { it.style.toString() }, { it.origin?.open.orEmpty() }, { it.origin?.close.orEmpty() },

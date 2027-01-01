@@ -1,5 +1,2 @@
 # input	rule	mode	kind	hash	status	note
 # status is todo (a fault to fix) or accepted (looked at and agreed). See docs/testing.md.
-fault-10-typed-backtick-joins-marker	ExpectedSave	Normal	differs	0748cbffa0e1	todo
-fault-10-typed-backtick-joins-marker	MatchesFreshLoad	Forced	text	0748cbffa0e1	todo
-fault-10-typed-backtick-joins-marker	MatchesFreshLoad	Normal	text	0748cbffa0e1	todo

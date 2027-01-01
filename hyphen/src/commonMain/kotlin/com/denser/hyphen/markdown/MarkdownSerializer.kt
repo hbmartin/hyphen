@@ -14,7 +14,10 @@ object MarkdownSerializer {
         val spanEnd: Int,
         /** The span's place in the list. */
         val order: Int,
-        /** 0 for a heading, whose markers go outside all others; otherwise 1. */
+        /**
+         * 0 for a heading, whose markers go outside all others; 2 for the backslash of an
+         * escape, which goes right before its character; otherwise 1.
+         */
         val rank: Int,
     )
 
@@ -75,7 +78,62 @@ object MarkdownSerializer {
         spans: List<MarkupStyleRange>,
         choice: Markers,
         placement: Placement = Placement.WhereTheyWork,
-    ): String {
+    ): String = write(text, spans, choice, placement, alsoEscape = null, mapped = false).markdown
+
+    /**
+     * What was written, and where each piece of it came from.
+     *
+     * @property markdown The Markdown.
+     * @property insertedAt For every run of characters that was added to the text (a
+     * marker, or the backslash of an escape), in the order written: the place in the text
+     * it was added before.
+     * @property insertedLength The length of each such run.
+     */
+    internal class Written(val markdown: String, val insertedAt: IntArray, val insertedLength: IntArray) {
+        /**
+         * Calls [onText] for every place in [markdown] between [from] and [to] that holds a
+         * character of the text, with that character's place in the text.
+         */
+        inline fun forEachTextCharIn(from: Int, to: Int, onText: (textIndex: Int) -> Unit) {
+            var written = 0
+            var textIndex = 0
+            var run = 0
+            while (written < to) {
+                // Runs added before this character of the text.
+                while (run < insertedAt.size && insertedAt[run] <= textIndex) {
+                    written += insertedLength[run]
+                    run++
+                }
+                if (written >= to) break
+                if (written >= from) onText(textIndex)
+                written++
+                textIndex++
+            }
+        }
+
+        /** Where in [markdown] the run with number [run] starts. */
+        fun startOfRun(run: Int): Int {
+            var start = insertedAt[run]
+            for (earlier in 0 until run) start += insertedLength[earlier]
+            return start
+        }
+    }
+
+    /**
+     * Writes [text] with [spans] as Markdown.
+     *
+     * @param alsoEscape Places in [text] that get a backslash before them on top of those
+     * of the [MarkupStyle.Escaped] spans, in rising order.
+     * @param mapped Whether [Written.insertedAt] is filled in.
+     */
+    internal fun write(
+        text: String,
+        spans: List<MarkupStyleRange>,
+        choice: Markers,
+        placement: Placement,
+        alsoEscape: IntArray?,
+        mapped: Boolean,
+    ): Written {
         val passthroughSpans = spans
             .filter { it.style is MarkupStyle.Passthrough }
             .sortedBy { it.start }
@@ -107,11 +165,28 @@ object MarkdownSerializer {
 
         val insertions = mutableListOf<Insertion>()
         var lines: LineStyles? = null
+        var literal: LiteralRanges? = null
+
+        fun escape(at: Int) {
+            if (at !in text.indices || !MarkdownProcessor.isEscapable(text[at])) return
+            val ranges = literal ?: LiteralRanges(spans).also { literal = it }
+            // Inside code and raw blocks a backslash is a backslash.
+            if (ranges.holds(at)) return
+            insertions.add(Insertion(at, "\\", isClosing = false, at, at + 1, Int.MAX_VALUE, rank = 2))
+        }
+
+        if (alsoEscape != null) for (at in alsoEscape) escape(at)
 
         for (order in spans.indices) {
             val span = spans[order]
             val safeSpanStart = span.start.coerceIn(0, text.length)
             val safeSpanEnd = span.end.coerceIn(safeSpanStart, text.length)
+            if (span.style is MarkupStyle.Escaped) {
+                for (at in safeSpanStart until safeSpanEnd) {
+                    if (alsoEscape == null || alsoEscape.binarySearch(at) < 0) escape(at)
+                }
+                continue
+            }
             val rank = if (span.style in StyleSets.allHeadings) 0 else 1
             if (placement == Placement.AsStyled || !needsPieces(span.style, text, safeSpanStart, safeSpanEnd)) {
                 val markers = markersFor(span, text, safeSpanStart, safeSpanEnd, choice) ?: continue
@@ -135,14 +210,15 @@ object MarkdownSerializer {
         }
 
         if (insertions.isEmpty()) {
-            return if (base is String) base else base.toString()
+            return Written(if (base is String) base else base.toString(), NO_PLACES, NO_PLACES)
         }
 
         // Markers that meet at one place are written so that styles nest: a style closes
         // before another opens, the style that opened last closes first, and the style that
         // reaches furthest opens first. Styles over exactly the same text keep the order of
         // the list, which is the order they were nested in when the file was read. A
-        // heading's markers are always the outermost: they belong to the line.
+        // heading's markers are always the outermost: they belong to the line. The backslash
+        // of an escape comes last, right before its character.
         insertions.sortWith(Comparator { a, b ->
             when {
                 a.index != b.index -> a.index.compareTo(b.index)
@@ -178,7 +254,29 @@ object MarkdownSerializer {
             out.appendRange(base, pos, baseLen)
         }
 
-        return out.toString()
+        if (!mapped) return Written(out.toString(), NO_PLACES, NO_PLACES)
+        return Written(
+            out.toString(),
+            IntArray(insertions.size) { insertions[it].index.coerceIn(0, baseLen) },
+            IntArray(insertions.size) { insertions[it].symbol.length },
+        )
+    }
+
+    private val NO_PLACES = IntArray(0)
+
+    /** The text of code spans and raw blocks, where nothing is escaped. */
+    private class LiteralRanges(spans: List<MarkupStyleRange>) {
+        private val ranges = spans
+            .filter { it.style is MarkupStyle.InlineCode || it.style is MarkupStyle.Passthrough }
+            .sortedBy { it.start }
+
+        fun holds(at: Int): Boolean {
+            for (range in ranges) {
+                if (range.start > at) return false
+                if (at < range.end) return true
+            }
+            return false
+        }
     }
 
     // ---- where markers go ----------------------------------------------------------

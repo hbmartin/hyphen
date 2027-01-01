@@ -48,6 +48,7 @@ internal object JetBrainsMarkdownEngine {
         cursorPosition: Int,
         triggerConfigs: List<TriggerConfig>,
         parseRange: IntRange?,
+        escapes: MarkdownProcessor.Escapes = MarkdownProcessor.Escapes.None,
     ): MarkdownProcessor.IncrementalResult? {
         if (rawText.isEmpty()) return null
 
@@ -61,8 +62,9 @@ internal object JetBrainsMarkdownEngine {
             val slice = rawText.substring(rangeStart, rangeEnd)
             val localCursor = (cursorPosition - rangeStart).coerceIn(0, slice.length)
 
-            val localResult = process(slice, localCursor, triggerConfigs, parseRange = null)
-                ?: return null
+            val localResult = process(
+                slice, localCursor, triggerConfigs, parseRange = null, escapes.within(rangeStart, rangeEnd),
+            ) ?: return null
 
             val shiftedSpans = localResult.newSpans.map { span ->
                 span.copy(start = span.start + rangeStart, end = span.end + rangeStart)
@@ -83,7 +85,7 @@ internal object JetBrainsMarkdownEngine {
         }
 
         val fullText = if (rawText is String) rawText else rawText.toString()
-        val result = process(fullText, cursorPosition, triggerConfigs, parseRange = null) ?: return null
+        val result = process(fullText, cursorPosition, triggerConfigs, parseRange = null, escapes) ?: return null
         return MarkdownProcessor.IncrementalResult(
             replaceStart = 0,
             replaceEnd = fullText.length,
@@ -101,11 +103,12 @@ internal object JetBrainsMarkdownEngine {
         cursorPosition: Int,
         triggerConfigs: List<TriggerConfig>,
         parseRange: IntRange?,
+        escapes: MarkdownProcessor.Escapes = MarkdownProcessor.Escapes.None,
     ): MarkdownProcessor.ProcessResult? {
         if (rawText.isEmpty()) return null
 
         if (parseRange != null) {
-            val inc = processIncremental(rawText, cursorPosition, triggerConfigs, parseRange)
+            val inc = processIncremental(rawText, cursorPosition, triggerConfigs, parseRange, escapes)
                 ?: return null
             return MarkdownProcessor.ProcessResult(
                 cleanText = rawText.substring(0, inc.replaceStart) + inc.replacementText + rawText.substring(inc.replaceEnd),
@@ -116,7 +119,10 @@ internal object JetBrainsMarkdownEngine {
             )
         }
 
-        val normalizedInput = normalizeMarkdownInput(rawText)
+        // The parser reads a copy in which the characters that came from escapes are
+        // replaced by one that no rule reads as a marker. Everything else, and so every
+        // piece of text that is kept, is taken from [rawText].
+        val normalizedInput = shielded(normalizeMarkdownInput(rawText), escapes.shielded)
         val root = parser.buildMarkdownTreeFromString(normalizedInput as CharSequence)
 
         val mentionSchemes = triggerConfigs.map { it.scheme }.toHashSet()
@@ -133,6 +139,7 @@ internal object JetBrainsMarkdownEngine {
             rawSpans = rawSpans,
             closedStyles = closedStyles,
             excludedTriggerRanges = excludedTriggerRanges,
+            readEscapes = escapes.read,
         )
 
         walkTopLevelBlocks(root, ctx)
@@ -193,6 +200,8 @@ internal object JetBrainsMarkdownEngine {
         val rawSpans: MutableList<MarkupStyleRange>,
         val closedStyles: MutableSet<MarkupStyle>,
         val excludedTriggerRanges: MutableList<IntRange>,
+        /** True when a backslash before a punctuation character is an escape. */
+        val readEscapes: Boolean = false,
     ) {
         /** How many nodes deep the walk is. */
         var depth: Int = 0
@@ -290,6 +299,11 @@ internal object JetBrainsMarkdownEngine {
             return
         }
 
+        if (ctx.readEscapes && (type == MarkdownTokenTypes.TEXT || type == MarkdownTokenTypes.ESCAPED_BACKTICKS)) {
+            readEscapes(node, ctx)
+            return
+        }
+
         when (type) {
             MarkdownElementTypes.STRONG ->
                 if (handleDelimited(node, ctx, 2, MarkupStyle.Bold, inBlockQuote, checkUnmatched = true)) return
@@ -364,6 +378,39 @@ internal object JetBrainsMarkdownEngine {
             walkNode(child, ctx, inBlockQuote = inBlockQuote, parentType = type)
         }
     }
+
+    /**
+     * Takes the backslash of every escape out of a piece of plain text, and marks the
+     * character after it. Only text reaches this: code, addresses, HTML and raw blocks are
+     * handled before their text is walked, and a backslash in those is a backslash.
+     */
+    private fun readEscapes(node: ASTNode, ctx: WalkContext) {
+        val text = ctx.rawText
+        val end = node.endOffset
+        var i = node.startOffset
+        while (i < end - 1) {
+            if (text[i] == '\\' && MarkdownProcessor.isEscapable(text[i + 1])) {
+                addDeletion(ctx, i, i + 1)
+                ctx.rawSpans += MarkupStyleRange(MarkupStyle.Escaped, i + 1, i + 2)
+                i += 2
+            } else {
+                i++
+            }
+        }
+    }
+
+    /** [text] with the character at each of [places] replaced by one that is never a marker. */
+    private fun shielded(text: String, places: IntArray): String {
+        if (places.isEmpty()) return text
+        val chars = text.toCharArray()
+        for (place in places) {
+            if (place in chars.indices && chars[place] != '\n') chars[place] = SHIELD
+        }
+        return chars.concatToString()
+    }
+
+    /** Stands in for an escaped character while the editor's own text is read: a letter to every rule. */
+    private const val SHIELD = '\uE000'
 
     private fun emitPassthrough(ctx: WalkContext, start: Int, end: Int) {
         if (start >= end) return
