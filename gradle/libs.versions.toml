@@ -50,6 +50,7 @@ androidx-activity-compose = { group = "androidx.activity", name = "activity-comp
 material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "material3" }
 runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "runtime" }
 ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "ui" }
+compose-ui-test = { module = "org.jetbrains.compose.ui:ui-test", version.ref = "ui" }
 
 # Room 3
 androidx-room3-runtime = { group = "androidx.room3", name = "room3-runtime", version.ref = "room3" }

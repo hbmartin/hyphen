@@ -1,0 +1,12 @@
+{
+  "id": "fault-10-typed-backtick-joins-marker",
+  "foundBy": "review, fault 10",
+  "rule": "MatchesFreshLoad",
+  "kind": "styles",
+  "userReachable": "yes",
+  "source": "`code`\n",
+  "expectedSave": "\\``code`\n",
+  "script": [
+    "insert 0 \"`\""
+  ]
+}

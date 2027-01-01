@@ -101,6 +101,9 @@ kotlin {
                 implementation(libs.commonmark.ext.footnotes)
                 implementation(libs.kotest.property)
                 implementation(libs.jazzer.junit)
+                // The real text field, drawn off screen: replay, redraw counts, keystroke times.
+                implementation(libs.compose.ui.test)
+                implementation(compose.desktop.currentOs)
             }
         }
     }
@@ -289,6 +292,8 @@ tasks.register<JavaExec>("mutationTest") {
     val unitTests = "com.denser.hyphen.markdown.*,com.denser.hyphen.state.*,com.denser.hyphen.ui.*,com.denser.hyphen.testing.*"
     val allTests = "$unitTests,com.denser.hyphen.fixtures.*,com.denser.hyphen.corpus.CorpusTest"
     val tests = providers.gradleProperty("mutation.tests").orElse("all")
+    // An exact PIT test filter, for a one-off comparison.
+    val testFilter = providers.gradleProperty("mutation.targetTests")
     val threads = providers.gradleProperty("mutation.threads").orElse("4")
     val testJvmArgs = listOf(
         "-Dhyphen.corpus.dir=${corpusDir.get().asFile.absolutePath}",
@@ -304,7 +309,7 @@ tasks.register<JavaExec>("mutationTest") {
             "--targetClasses", targetClasses.get(),
             // Mentions are not used by the e-ink editor and are out of scope.
             "--excludedClasses", "com.denser.hyphen.markdown.TriggerMentionScanner*,com.denser.hyphen.state.TriggerScanner*",
-            "--targetTests", if (tests.get() == "unit") unitTests else allTests,
+            "--targetTests", testFilter.orNull ?: if (tests.get() == "unit") unitTests else allTests,
             "--excludedTestClasses", "com.denser.hyphen.corpus.CorpusTest\$*",
             "--excludedMethods", "tierB_*,tierC_*,manualTiers,describeWhatIsDrawn",
             "--sourceDirs", layout.projectDirectory.dir("src/commonMain/kotlin").asFile.absolutePath,

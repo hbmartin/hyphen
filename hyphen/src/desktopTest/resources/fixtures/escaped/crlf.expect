@@ -1,0 +1,6 @@
+# Windows line endings do not change what is drawn.
+status: drawn
+H1 "Title"
+Italic "line"
+BulletList "- one"
+BulletList "- two"

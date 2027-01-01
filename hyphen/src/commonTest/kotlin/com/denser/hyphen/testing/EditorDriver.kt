@@ -10,9 +10,12 @@ import com.denser.hyphen.ui.internal.processMarkdownInput
  * Drives a [HyphenTextState] the way the text field does, with no screen.
  *
  * Text changes go through [processMarkdownInput], the same function the editor's input
- * filter calls, and keys go through [handleEditorKey]. What this cannot reproduce is the
- * text field itself: a finding made here is replayed in the real field before it is called
- * user-facing.
+ * filter calls, and keys go through [handleEditorKey]. Caret moves go through the input
+ * filter too, because the real field runs its filter on every selection change.
+ *
+ * What this cannot reproduce is the text field itself. In particular it can put the caret
+ * inside a marker the field draws as one glyph, where a user cannot. A finding made here
+ * is replayed in the real field (`RealFieldReplayTest`) before it is called user-facing.
  */
 class EditorDriver(source: String) {
     val state = HyphenTextState(source).also { it.isFocused = true }
@@ -39,7 +42,7 @@ class EditorDriver(source: String) {
         is Edit.ToggleCheckbox -> position(edit.at).let { it..it }
         is Edit.ClearStyles -> ordered(edit.start, edit.end)
         is Edit.ToggleCodeBlock -> ordered(edit.start, edit.end)
-        Edit.Undo, Edit.Redo -> null
+        is Edit.Select, Edit.Undo, Edit.Redo -> null
     }
 
     fun apply(edit: Edit) {
@@ -101,6 +104,10 @@ class EditorDriver(source: String) {
                 select(range.first, range.last)
                 state.toggleCodeBlock()
             }
+            is Edit.Select -> {
+                val range = ordered(edit.start, edit.end)
+                select(range.first, range.last)
+            }
             Edit.Undo -> key(Key.Z, primary = true)
             Edit.Redo -> key(Key.Y, primary = true)
         }
@@ -115,8 +122,15 @@ class EditorDriver(source: String) {
     }
 
     private fun select(start: Int, end: Int = start) {
-        state.textFieldState.edit { selection = TextRange(start, end) }
-        state.updateSelection(TextRange(start, end))
+        val target = TextRange(start, end)
+        // The field skips its filter only when neither text nor selection changed.
+        if (state.textFieldState.selection != target) {
+            state.textFieldState.edit {
+                selection = target
+                processMarkdownInput(state, this)
+            }
+        }
+        state.updateSelection(state.selection)
     }
 
     private fun change(start: Int, end: Int, text: String) {
@@ -165,6 +179,8 @@ data class EditorCase(val source: String, val script: List<Edit>) {
                 is Edit.ToggleCheckbox -> edit.copy(at = driver.position(edit.at))
                 is Edit.ClearStyles -> driver.targetRange(edit)!!.let { edit.copy(start = it.first, end = it.last) }
                 is Edit.ToggleCodeBlock -> driver.targetRange(edit)!!.let { edit.copy(start = it.first, end = it.last) }
+                is Edit.Select -> edit.copy(start = driver.position(edit.start), end = driver.position(edit.end))
+                    .let { Edit.Select(minOf(it.start, it.end), maxOf(it.start, it.end)) }
                 Edit.Undo, Edit.Redo -> edit
             }
             out += resolvedEdit

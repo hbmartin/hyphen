@@ -79,21 +79,41 @@ class FixturesTest {
         val findings = mutableListOf<Finding>()
         val ran = mutableSetOf<String>()
         val files = dir.listFiles { file -> file.extension == "json" }.orEmpty().sortedBy { it.name }
+        val details = StringBuilder()
         for (file in files) {
             val obj = Json.parseToJsonElement(file.readText()).jsonObject
             val id = obj.getValue("id").jsonPrimitive.content
             val source = obj.getValue("source").jsonPrimitive.content
             val script = obj.getValue("script").jsonArray.map { EditScript.decode(it.jsonPrimitive.content) }
             ran += id
+            val hash = CorpusCase("", "", "", emptyList(), source).hash
             for (mode in SaveMode.entries) {
+                // Rule 2 first: the file as opened, before any edit.
+                val opened = CorpusRunner.guarded { EditorRules.checkOpenSave(source, mode) }.getOrNull()
+                if (opened != null && opened.crash == null && !opened.identical) {
+                    findings += Finding(id, Rule.OpenSaveIdentical, mode, "differs", hash)
+                }
                 val violation = CorpusRunner.guarded { EditorRules.checkScript(source, script, mode) }
                     .getOrElse { com.denser.hyphen.testing.Violation(Rule.NoThrow, -1, null, "check", it.toString(), it) }
                 if (violation != null) {
-                    findings += Finding(id, violation.rule, mode, CorpusRunner.kindOf(violation), CorpusCase("", "", "", emptyList(), source).hash)
+                    findings += Finding(id, violation.rule, mode, CorpusRunner.kindOf(violation), hash)
+                }
+            }
+            // A hand-written case can also say exactly what the save must be.
+            val expectedSave = obj["expectedSave"]?.jsonPrimitive?.content
+            if (expectedSave != null) {
+                val saved = CorpusRunner.guarded {
+                    val driver = com.denser.hyphen.testing.EditorDriver(source)
+                    script.forEach { driver.apply(it) }
+                    driver.state.toMarkdown()
+                }.getOrNull()
+                if (saved != expectedSave) {
+                    findings += Finding(id, "ExpectedSave", SaveMode.Normal, if (saved == null) "threw" else "differs", hash)
+                    details.append("$id\n  expected ${EditScript.quote(expectedSave)}\n  saved    ${saved?.let { EditScript.quote(it) }}\n")
                 }
             }
         }
-        CorpusRunner.report("regressions.txt", "${files.size} saved failures; ${findings.map { it.inputId }.toSet().size} still break a rule.\n")
+        CorpusRunner.report("regressions.txt", "${files.size} saved failures; ${findings.map { it.inputId }.toSet().size} still break a rule.\n$details")
         Ratchet("regressions").verify(findings, ran)
     }
 

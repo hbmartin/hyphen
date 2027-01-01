@@ -1,0 +1,87 @@
+package com.denser.hyphen.field
+
+import com.denser.hyphen.corpus.CorpusCase
+import com.denser.hyphen.corpus.CorpusRunner
+import com.denser.hyphen.corpus.Finding
+import com.denser.hyphen.corpus.Ratchet
+import com.denser.hyphen.testing.SaveMode
+import kotlin.test.Test
+
+/**
+ * Counts how often the screen changes. On e-ink every change is a visible refresh, so an
+ * idle editor must not change at all and one keystroke should change the screen once.
+ *
+ * A change is a frame whose pixels differ from the frame before it. Time is stepped by
+ * hand, one 16 ms frame at a time, so the counts are exact and repeatable.
+ */
+class RedrawCountTest {
+
+    private class Scenario(val id: String, val kind: FieldKind, val typed: String?, val budget: Int)
+
+    private val note = "# Title\n\nSome *styled* text with `code` and a [link](https://example.com).\n\n- one\n- two\n"
+
+    private val scenarios = listOf(
+        Scenario("idle-caret-hidden", FieldKind.HyphenNoCaret, typed = null, budget = 0),
+        Scenario("idle-caret-shown", FieldKind.Hyphen, typed = null, budget = 0),
+        Scenario("key-caret-hidden", FieldKind.HyphenNoCaret, typed = "x", budget = 1),
+        Scenario("key-caret-shown", FieldKind.Hyphen, typed = "x", budget = 1),
+    )
+
+    @Test
+    fun screenChangesStayWithinBudget() {
+        val findings = mutableListOf<Finding>()
+        val report = StringBuilder("Screen changes in ${SECONDS}s of ${FieldSession.WIDTH} x ${FieldSession.HEIGHT} frames.\n")
+        for (scenario in scenarios) {
+            val (changes, area) = withField(note, scenario.kind) {
+                select(12)
+                manualFrames()
+                // Let the field settle after the caret moved.
+                repeat(FRAMES_PER_SECOND) { nextFrame() }
+                var last = pixels()
+                scenario.typed?.let { type(it) }
+                var changes = 0
+                var area = 0
+                repeat(FRAMES_PER_SECOND * SECONDS) {
+                    nextFrame()
+                    val now = pixels()
+                    if (!now.contentEquals(last)) {
+                        changes++
+                        area = maxOf(area, changedArea(last, now))
+                    }
+                    last = now
+                }
+                changes to area
+            }
+            report.append("${scenario.id}: $changes changes (budget ${scenario.budget}), largest changed area $area px\n")
+            if (changes > scenario.budget) {
+                findings += Finding(scenario.id, "Redraw", SaveMode.Normal, "$changes-changes", CorpusCase.sha256(note.toByteArray()).take(12))
+            }
+        }
+        CorpusRunner.report("redraw.txt", report.toString())
+        Ratchet("redraw").verify(findings, scenarios.map { it.id }.toSet())
+    }
+
+    /** Area of the smallest rectangle holding every changed pixel. */
+    private fun changedArea(a: IntArray, b: IntArray): Int {
+        var minX = Int.MAX_VALUE
+        var maxX = -1
+        var minY = Int.MAX_VALUE
+        var maxY = -1
+        for (i in a.indices) {
+            if (a[i] != b[i]) {
+                val x = i % FieldSession.WIDTH
+                val y = i / FieldSession.WIDTH
+                if (x < minX) minX = x
+                if (x > maxX) maxX = x
+                if (y < minY) minY = y
+                if (y > maxY) maxY = y
+            }
+        }
+        return if (maxX < 0) 0 else (maxX - minX + 1) * (maxY - minY + 1)
+    }
+
+    private companion object {
+        const val FRAMES_PER_SECOND = 60
+        const val SECONDS = 3
+    }
+}

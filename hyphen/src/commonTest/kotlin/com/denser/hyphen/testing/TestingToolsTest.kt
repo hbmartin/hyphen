@@ -25,6 +25,7 @@ class TestingToolsTest {
             Edit.ToggleCheckbox(4),
             Edit.ClearStyles(0, 9),
             Edit.ToggleCodeBlock(0, 3),
+            Edit.Select(2, 5),
             Edit.Undo,
             Edit.Redo,
         )

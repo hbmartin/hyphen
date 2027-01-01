@@ -3,7 +3,7 @@
   "foundBy": "property survey, seed 20260101",
   "rule": "MatchesFreshLoad",
   "kind": "text",
-  "userReachable": "unknown",
+  "userReachable": "yes",
   "source": "*a#tag x]*",
   "script": [
     "insert 6 \"[\""

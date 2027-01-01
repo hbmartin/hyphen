@@ -1,0 +1,9 @@
+{
+  "id": "fault-08-windows-line-endings-lost",
+  "foundBy": "review, fault 8",
+  "rule": "OpenSaveIdentical",
+  "kind": "same-meaning",
+  "userReachable": "yes",
+  "source": "first\r\nsecond\r\n",
+  "script": []
+}

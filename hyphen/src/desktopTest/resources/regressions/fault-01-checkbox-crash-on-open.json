@@ -1,0 +1,9 @@
+{
+  "id": "fault-01-checkbox-crash-on-open",
+  "foundBy": "review, fault 1",
+  "rule": "NoThrow",
+  "kind": "open",
+  "userReachable": "yes",
+  "source": "-[ ] milk\n",
+  "script": []
+}

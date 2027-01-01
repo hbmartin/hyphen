@@ -137,7 +137,7 @@ object ScriptGen {
     /** Positions are drawn from a wide range; the driver wraps them into the text. */
     private fun position(c: Chooser): Int = c.int(4096)
 
-    fun edit(c: Chooser): Edit = when (c.int(24)) {
+    fun edit(c: Chooser): Edit = when (c.int(26)) {
         0, 1, 2, 3, 4, 5, 6 -> Edit.Insert(position(c), c.pick(inserts))
         7, 8, 9 -> Edit.Backspace(position(c))
         10 -> Edit.Delete(position(c), position(c))
@@ -151,7 +151,9 @@ object ScriptGen {
         20 -> Edit.ToggleCheckbox(position(c))
         21 -> if (c.chance(2)) Edit.ClearStyles(position(c), position(c)) else Edit.ToggleCodeBlock(position(c), position(c))
         22 -> Edit.Undo
-        else -> Edit.Redo
+        23 -> Edit.Redo
+        24 -> position(c).let { Edit.Select(it, it) }
+        else -> position(c).let { Edit.Select(it, it + c.int(12)) }
     }
 
     fun script(c: Chooser, maxEdits: Int = 6): List<Edit> = (0 until 1 + c.int(maxEdits)).map { edit(c) }

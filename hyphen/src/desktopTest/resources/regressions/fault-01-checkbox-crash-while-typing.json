@@ -1,0 +1,17 @@
+{
+  "id": "fault-01-checkbox-crash-while-typing",
+  "foundBy": "review, fault 1",
+  "rule": "NoThrow",
+  "kind": "edit",
+  "userReachable": "yes",
+  "source": "",
+  "expectedSave": "-[ ] milk",
+  "script": [
+    "insert 0 \"-\"",
+    "insert 1 \"[\"",
+    "insert 2 \" \"",
+    "insert 3 \"]\"",
+    "insert 4 \" \"",
+    "insert 5 \"milk\""
+  ]
+}

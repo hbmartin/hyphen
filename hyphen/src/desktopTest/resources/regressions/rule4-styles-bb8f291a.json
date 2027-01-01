@@ -3,7 +3,7 @@
   "foundBy": "property survey, seed 20260101",
   "rule": "MatchesFreshLoad",
   "kind": "styles",
-  "userReachable": "unknown",
+  "userReachable": "yes",
   "source": "<http://>",
   "script": []
 }

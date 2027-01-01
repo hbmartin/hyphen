@@ -1,0 +1,11 @@
+{
+  "id": "fault-13-caret-move-changes-file",
+  "foundBy": "real-field replay",
+  "rule": "EditStaysInBlock",
+  "kind": "caret-move",
+  "userReachable": "yes",
+  "source": "### <https://example.com/a\u00a0bgamma>\n",
+  "script": [
+    "select 18 18"
+  ]
+}

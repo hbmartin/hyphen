@@ -1,0 +1,12 @@
+{
+  "id": "fault-06-space-inside-closing-marker",
+  "foundBy": "review, fault 6",
+  "rule": "MatchesFreshLoad",
+  "kind": "styles",
+  "userReachable": "yes",
+  "source": "*it*\n",
+  "expectedSave": "*it* \n",
+  "script": [
+    "insert 2 \" \""
+  ]
+}

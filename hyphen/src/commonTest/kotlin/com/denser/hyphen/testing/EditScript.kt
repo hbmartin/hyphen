@@ -58,6 +58,9 @@ sealed interface Edit {
 
     data class ToggleCodeBlock(val start: Int, val end: Int) : Edit
 
+    /** Moves the caret or selection and changes nothing else: a tap or an arrow key. */
+    data class Select(val start: Int, val end: Int) : Edit
+
     data object Undo : Edit
 
     data object Redo : Edit
@@ -78,6 +81,7 @@ object EditScript {
         is Edit.ToggleCheckbox -> "checkbox ${edit.at}"
         is Edit.ClearStyles -> "clear ${edit.start} ${edit.end}"
         is Edit.ToggleCodeBlock -> "codeblock ${edit.start} ${edit.end}"
+        is Edit.Select -> "select ${edit.start} ${edit.end}"
         Edit.Undo -> "undo"
         Edit.Redo -> "redo"
     }
@@ -113,6 +117,7 @@ object EditScript {
             "checkbox" -> Edit.ToggleCheckbox(ints(1)[0])
             "clear" -> ints(2).let { Edit.ClearStyles(it[0], it[1]) }
             "codeblock" -> ints(2).let { Edit.ToggleCodeBlock(it[0], it[1]) }
+            "select" -> ints(2).let { Edit.Select(it[0], it[1]) }
             "undo" -> Edit.Undo
             "redo" -> Edit.Redo
             else -> throw IllegalArgumentException("Unknown edit: $line")

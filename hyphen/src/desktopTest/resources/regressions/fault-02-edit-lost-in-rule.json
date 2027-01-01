@@ -1,0 +1,12 @@
+{
+  "id": "fault-02-edit-lost-in-rule",
+  "foundBy": "review, fault 2",
+  "rule": "RawBlocksCurrent",
+  "kind": "stale-raw-block",
+  "userReachable": "yes",
+  "source": "above\n\n---\n\nbelow\n",
+  "expectedSave": "above\n\n-x--\n\nbelow\n",
+  "script": [
+    "insert 8 \"x\""
+  ]
+}

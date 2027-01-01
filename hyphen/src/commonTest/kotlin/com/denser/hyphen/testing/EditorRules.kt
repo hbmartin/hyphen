@@ -156,6 +156,14 @@ object EditorRules {
             if (anchor != null && Rule.EditStaysInBlock in rules) {
                 checkLocality(before.export, view.export, anchor, step, edit)?.let { return it }
             }
+            if (edit is Edit.Select && Rule.EditStaysInBlock in rules && view.export != before.export) {
+                // Moving the caret is not an edit at all, so no block may change.
+                return Violation(
+                    Rule.EditStaysInBlock, step, edit, "caret-move",
+                    "moving the caret changed the saved text\n" +
+                        "before: ${EditScript.quote(before.export)}\nafter:  ${EditScript.quote(view.export)}",
+                )
+            }
 
             when (edit) {
                 Edit.Undo -> {
@@ -211,7 +219,9 @@ object EditorRules {
             } else null
         }
 
-        if (Rule.MatchesFreshLoad in rules && previous != null && bareUrlDrifted(previous, view) && !fresh.sameAs(view)) {
+        // Fault 3: a bare URL was edited and its link still points at the old address. The
+        // save reloads consistently, so only this comparison with the step before sees it.
+        if (Rule.MatchesFreshLoad in rules && previous != null && bareUrlDrifted(previous, view)) {
             return Violation(Rule.MatchesFreshLoad, step, edit, "bare-url", describeDifference(view, fresh))
         }
         if (Rule.SaveReopenSaveStable in rules && fresh.export != view.export) {

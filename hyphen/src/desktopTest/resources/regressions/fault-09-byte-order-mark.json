@@ -1,0 +1,12 @@
+{
+  "id": "fault-09-byte-order-mark",
+  "foundBy": "review, fault 9",
+  "rule": "OpenSaveIdentical",
+  "kind": "identical",
+  "userReachable": "yes",
+  "source": "\ufeff# Title\n\ntext\n",
+  "expectedSave": "\ufeff# Titles\n\ntext\n",
+  "script": [
+    "insert 5 \"s\""
+  ]
+}

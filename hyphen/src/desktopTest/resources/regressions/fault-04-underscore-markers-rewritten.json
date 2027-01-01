@@ -1,0 +1,9 @@
+{
+  "id": "fault-04-underscore-markers-rewritten",
+  "foundBy": "review, fault 4",
+  "rule": "OpenSaveIdentical",
+  "kind": "same-meaning",
+  "userReachable": "yes",
+  "source": "__a__ and _b_\n",
+  "script": []
+}

@@ -1,0 +1,4 @@
+# Fault 9: a file that starts with a byte order mark still has a first heading.
+status: drawn
+H1 "Title"
+not Raw

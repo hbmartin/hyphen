@@ -1,0 +1,9 @@
+{
+  "id": "fault-07-non-breaking-space-lost",
+  "foundBy": "review, fault 7",
+  "rule": "OpenSaveIdentical",
+  "kind": "different-meaning",
+  "userReachable": "yes",
+  "source": "10\u00a0km\n",
+  "script": []
+}

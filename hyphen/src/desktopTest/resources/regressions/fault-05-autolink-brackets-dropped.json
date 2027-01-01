@@ -1,0 +1,9 @@
+{
+  "id": "fault-05-autolink-brackets-dropped",
+  "foundBy": "review, fault 5",
+  "rule": "OpenSaveIdentical",
+  "kind": "same-meaning",
+  "userReachable": "yes",
+  "source": "<https://example.com>\n",
+  "script": []
+}

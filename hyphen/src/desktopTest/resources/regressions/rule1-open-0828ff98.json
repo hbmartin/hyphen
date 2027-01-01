@@ -3,7 +3,7 @@
   "foundBy": "property survey, seed 20260101",
   "rule": "NoThrow",
   "kind": "open:MarkdownParsingException",
-  "userReachable": "unknown",
+  "userReachable": "yes",
   "source": "*[x]",
   "script": []
 }
