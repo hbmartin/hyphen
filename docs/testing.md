@@ -30,9 +30,15 @@ Every test that applies edits checks the same rules, in `hyphen/src/commonTest/k
 | 6 | An edit changes only its own top-level block in the saved file, and moving the caret changes nothing | Text you did not touch is rewritten |
 | 7 | Undo restores text, styles and save exactly; redo reverses it | Undo leaves the note in a third state |
 
-Rule 2 is checked in two modes. **Normal** is what a user gets. **Forced** treats every block as edited, so it measures the code that writes Markdown rather than the shortcut that copies untouched text back. Until that shortcut exists the two modes give the same numbers.
+Rule 2 is checked in two modes. **Normal** is what a user gets: `toMarkdown()`, which writes every block that was not touched from the characters the file had. **Forced** is `toMarkdownRewritingEveryBlock()`, which writes every block as if it had been edited, so it measures the code that writes Markdown rather than the copy. A file that is identical in Normal mode and differs in Forced mode is safe until the block that differs is edited.
 
 A top-level block is a paragraph, or a whole list, quote, table or fence: the text between blank lines that the parser treats as one unit.
+
+Three details of how the rules compare:
+
+- **Rule 4 compares what a save can hold.** Emphasis over a line end, over the spaces at its ends or over a list marker is saved as emphasis on the words alone, and reads back that way. The comparison first reduces both sides to that form (`MarkdownSerializer.asSaved`), so the difference does not count. A style that is lost, added or moved to other words does.
+- **Rule 4 ignores which characters carry a backslash.** `\*` in a file is a star on screen. The mark on it (`MarkupStyle.Escaped`) is not a style anyone sees, so it is left out; if a character lost its backslash and became a marker, the text or the styles differ and the rule breaks on those.
+- **Rule 6 asks the editor where the edit lands.** `savedRangeOf` gives the place in the saved file of the block that holds the edit; everything before and after it must be byte for byte what it was.
 
 ## How edits are applied
 
@@ -75,7 +81,7 @@ The driver can still put the caret where a user cannot, inside a marker the fiel
 
 Tiers A, B, C, F and G are downloaded and checked against [`corpus/corpus.lock.json`](../corpus/corpus.lock.json). Nothing third-party is committed. See [`corpus/README.md`](../corpus/README.md).
 
-**Same meaning.** When a saved file differs from the original, both are rendered to HTML with commonmark-java and its GFM extensions. Each difference is then filed as *different text with the same meaning* (`__a__` saved as `**a**`) or *different meaning* (a link that lost its title).
+**Same meaning.** When a saved file differs from the original, both are rendered to HTML with commonmark-java and its GFM extensions. Each difference is then filed as *different text with the same meaning* (`__a__` saved as `**a**`) or *different meaning* (a link that lost its title). Two runs of one style that touch count as one run: `_a_*b*` and `*ab*` look the same, and the editor holds them as one. What the oracle treats as the same is pinned down in `HtmlOracleTest`.
 
 ## Known failures only shrink
 
@@ -89,10 +95,11 @@ gfm-spec#173	OpenSaveIdentical	Normal	same-meaning	3b1f0a9c22d1	todo
 A test fails when
 
 - an input fails that is not on its list,
-- a listed input fails in a different way, or
-- **a listed input now passes.**
+- a listed input fails in a different way,
+- **a listed input now passes,** or
+- a listed input was not checked at all, because it was renamed or removed, or its place in the text moved.
 
-The third is what makes the lists shrink: a fix is not finished until its lines are removed. To rewrite the lists after a fix:
+The third is what makes the lists shrink: a fix is not finished until its lines are removed. The fourth keeps a line from staying on a list after its input is gone. The ratchet has tests of its own in `RatchetTest`. To rewrite the lists after a fix:
 
 ```bash
 ./gradlew :hyphen:desktopTest -Pratchet.update=true
@@ -100,7 +107,14 @@ The third is what makes the lists shrink: a fix is not finished until its lines 
 
 Review the diff before committing. Lines should only disappear.
 
-`status` is `todo` (a fault to fix) or `accepted` (looked at and agreed to be correct or out of scope, with a reason in `note`). Updating never changes a status, and every `accepted` line is named in the pull request that adds it.
+`status` is `todo` (a fault to fix) or `accepted` (looked at and agreed to be correct or out of scope, with a reason in `note`). Updating keeps a status only while the input fails in the same way; a line that starts failing differently goes back to `todo`. Every `accepted` line is named in the pull request that adds it.
+
+The accepted lines so far are of two kinds, both in Forced mode only:
+
+| Reason | Example | Why it is accepted |
+| --- | --- | --- |
+| A block that mixes line endings is rewritten with the file's main one | `line1\r\r\nline2\n` | An edited block gets one kind of line ending. Untouched blocks keep theirs. |
+| Two runs of one style that touch are written as one run | `_a_*b*` saved as `*ab*` | The editor holds one run, and both forms look the same. |
 
 ## Fixtures: what should be drawn
 

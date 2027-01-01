@@ -484,12 +484,38 @@ val clipboard = LocalHyphenRawClipboard.current ?: LocalClipboard.current
 | `isStyleAt(index, style)`     | `Boolean`                   | Point query against the span list (ignores selection / overrides).                         |
 | `clearPendingOverrides()`     | `Unit`                      | Resets transient typing intent.                                                            |
 | `undo()` / `redo()`           | `Unit`                      | Navigates the undo / redo history stack.                                                   |
-| `toMarkdown(start?, end?)`    | `String`                    | Serializes content (or a substring range) to a Markdown formatted string.                  |
+| `toMarkdown(start?, end?)`    | `String`                    | Serializes content (or a substring range) to Markdown. The whole text comes back with the file's own line endings and byte order mark, and every block that was not edited comes back exactly as the file wrote it. |
+| `checkSave(markdown?)`        | `SaveCheck`                 | Reads the Markdown about to be saved the way a fresh editor would and says whether it gives the text and styles on screen. Call it before writing a file. |
+| `parseFailure`                | `Throwable?`                | Set when the text could not be read as Markdown and was loaded as plain text instead.      |
 | `setMarkdown(markdown)`       | `Unit`                      | Replaces all content programmatically, parses it, and resets history.                      |
 | `setMarkdownAsync(markdown)`  | `Unit` (suspend)            | Same as `setMarkdown`, but runs heavy parsing on `Dispatchers.Default` for large files.    |
 | `markdownFlow`                | `Flow<String>`              | Emits the serialized Markdown string on every text or formatting change.                   |
 
 Span helpers: `textOf(span)`, `markdownOf(span)`, `removeSpan(span)`, `editLink(span)`, `dismissLinkEdit()`, `openSpanInteraction(...)`, `dismissSpanInteraction()`, `replaceSpanText(span, replacement, keepStyle)`, and `replaceMention(span, newDisplay, newScheme, newId)`.
+
+### Saving files without changing them
+
+A file that is opened and saved unchanged comes back byte for byte: its markers (`__bold__`, `* item`, `Title` over `=====`), its line endings, its byte order mark, its backslash escapes and its non-breaking spaces. After an edit, only the block that was edited is written again, with the markers it had.
+
+```kotlin
+// Read: refuse a file that is not UTF-8 instead of replacing its bytes.
+val text = when (val decoded = MarkdownBytes.decode(bytes)) {
+    is MarkdownBytes.Decoded.Text -> decoded.text
+    is MarkdownBytes.Decoded.NotUtf8 -> return openReadOnly(bytes, badByteAt = decoded.offset)
+}
+val state = HyphenTextState(text)
+
+// Write: check first that the file will read back as what is on screen.
+val markdown = state.toMarkdown()
+val encoded = MarkdownBytes.encode(markdown)
+if (state.checkSave(markdown) == SaveCheck.Matches && encoded is MarkdownBytes.Encoded.Bytes) {
+    write(encoded.bytes)
+} else {
+    keepTheOldFileAndTellTheUser()
+}
+```
+
+How this is tested is in [docs/testing.md](docs/testing.md).
 
 ### Queries & Stats Extensions (`HyphenTextState`)
 
