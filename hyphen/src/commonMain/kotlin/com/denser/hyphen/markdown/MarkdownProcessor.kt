@@ -28,19 +28,31 @@ internal object MarkdownProcessor {
         val rawDeletions: List<IntRange> = emptyList(),
     )
 
+    /**
+     * For tests only: called with the text before every read. A test makes it throw to
+     * stand in for input the parser cannot handle, and sets it back to `null` afterwards.
+     */
+    internal var beforeRead: ((CharSequence) -> Unit)? = null
+
     fun process(
         rawText: String,
         cursorPosition: Int = 0,
         triggerConfigs: List<TriggerConfig> = emptyList(),
         parseRange: IntRange? = null,
-    ): ProcessResult? = JetBrainsMarkdownEngine.process(rawText, cursorPosition, triggerConfigs, parseRange)
+    ): ProcessResult? {
+        beforeRead?.invoke(rawText)
+        return JetBrainsMarkdownEngine.process(rawText, cursorPosition, triggerConfigs, parseRange)
+    }
 
     fun processIncremental(
         rawText: CharSequence,
         cursorPosition: Int = 0,
         triggerConfigs: List<TriggerConfig> = emptyList(),
         parseRange: IntRange? = null,
-    ): IncrementalResult? = JetBrainsMarkdownEngine.processIncremental(rawText, cursorPosition, triggerConfigs, parseRange)
+    ): IncrementalResult? {
+        beforeRead?.invoke(rawText)
+        return JetBrainsMarkdownEngine.processIncremental(rawText, cursorPosition, triggerConfigs, parseRange)
+    }
 
     internal class DeletionMapper(deletions: List<IntRange>) {
         private val size = deletions.size

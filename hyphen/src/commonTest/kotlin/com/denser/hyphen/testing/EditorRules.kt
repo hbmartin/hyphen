@@ -82,18 +82,23 @@ object EditorRules {
 
     /** Rules 1 to 3 on one file, without stopping at the first that breaks. */
     fun checkOpenSave(source: String, mode: SaveMode = SaveMode.Normal): OpenSaveResult {
+        // The editor keeps a parser failure instead of throwing it, so that a file always
+        // opens. For rule 1 a kept failure is a throw all the same.
         val state = try {
             HyphenTextState(source)
         } catch (t: Throwable) {
             return OpenSaveResult(source, t, "open", null, null)
         }
+        state.parseFailure?.let { return OpenSaveResult(source, it, "open", null, null) }
         val saved = try {
             exportFor(state, mode)
         } catch (t: Throwable) {
             return OpenSaveResult(source, t, "save", null, null)
         }
         val resaved = try {
-            exportFor(HyphenTextState(saved), mode)
+            val reopened = HyphenTextState(saved)
+            reopened.parseFailure?.let { return OpenSaveResult(source, it, "reopen", saved, null) }
+            exportFor(reopened, mode)
         } catch (t: Throwable) {
             return OpenSaveResult(source, t, "reopen", saved, null)
         }
@@ -122,6 +127,7 @@ object EditorRules {
         } catch (t: Throwable) {
             return crash(-1, null, "open", t)
         }
+        driver.state.parseFailure?.let { failure -> crash(-1, null, "open", failure)?.let { return it } }
         var view = try {
             capture(driver.state, mode)
         } catch (t: Throwable) {
@@ -145,6 +151,7 @@ object EditorRules {
             } catch (t: Throwable) {
                 return crash(step, edit, "edit", t)
             }
+            driver.state.parseFailure?.let { failure -> crash(step, edit, "edit", failure)?.let { return it } }
             view = try {
                 capture(driver.state, mode)
             } catch (t: Throwable) {
@@ -212,7 +219,9 @@ object EditorRules {
         val needsFresh = Rule.SaveReopenSaveStable in rules || Rule.MatchesFreshLoad in rules
         if (!needsFresh) return null
         val fresh = try {
-            capture(HyphenTextState(view.export), mode)
+            val reopened = HyphenTextState(view.export)
+            reopened.parseFailure?.let { throw it }
+            capture(reopened, mode)
         } catch (t: Throwable) {
             return if (Rule.NoThrow in rules) {
                 Violation(Rule.NoThrow, step, edit, "reopen", "${t::class.simpleName}: ${t.message}", t)

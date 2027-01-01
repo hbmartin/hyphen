@@ -26,6 +26,7 @@ import com.denser.hyphen.model.SpanTrigger
 import com.denser.hyphen.model.StyleSets
 import com.denser.hyphen.model.TriggerConfig
 import com.denser.hyphen.model.TriggerState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -105,6 +106,34 @@ class HyphenTextState(
      * reading this list will recompose when spans change.
      */
     val spans: List<MarkupStyleRange> get() = _spans
+
+    /**
+     * The error from the most recent read of the text as Markdown that failed, or `null`
+     * if none has failed since the content was loaded.
+     *
+     * The parser can fail on input it cannot handle. The editor then carries on instead of
+     * throwing: the text it could not read is shown as plain text and saved exactly as it
+     * is, so a file always opens and typing is never lost. The error is kept here so the
+     * host can tell the user or report it. [setMarkdown] and [setMarkdownAsync] clear it.
+     *
+     * Observed as Compose snapshot state.
+     */
+    var parseFailure: Throwable? by mutableStateOf(null)
+        private set
+
+    /**
+     * Runs one read of the text as Markdown. A read that throws counts as a read that
+     * found no Markdown, and its error is kept in [parseFailure].
+     */
+    private inline fun <T> readMarkdown(read: () -> T?): T? =
+        try {
+            read()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            parseFailure = failure
+            null
+        }
 
     /**
      * Transient formatting intent for the next typed character(s).
@@ -354,7 +383,7 @@ class HyphenTextState(
 
     init {
         val normalizedInitial = normalizeLineEndings(initialText)
-        val markdownResult = MarkdownProcessor.process(normalizedInitial, 0, triggerConfigs)
+        val markdownResult = readMarkdown { MarkdownProcessor.process(normalizedInitial, 0, triggerConfigs) }
         if (markdownResult != null) {
             textFieldState.edit {
                 replace(0, length, markdownResult.cleanText)
@@ -690,7 +719,9 @@ class HyphenTextState(
             }
         }.orEmpty()
 
-        val markdownResult = MarkdownProcessor.processIncremental(newText, cursorPosition, triggerConfigs, parseRange)
+        val markdownResult = readMarkdown {
+            MarkdownProcessor.processIncremental(newText, cursorPosition, triggerConfigs, parseRange)
+        }
         var updatedSpans: List<MarkupStyleRange>
 
         if (markdownResult != null) {
@@ -1319,7 +1350,7 @@ class HyphenTextState(
 
     private fun reparseAfterCodeFenceToggle(baseSpans: List<MarkupStyleRange>, cursor: Int) {
         val currentText = text
-        val result = MarkdownProcessor.process(currentText, cursor, triggerConfigs)
+        val result = readMarkdown { MarkdownProcessor.process(currentText, cursor, triggerConfigs) }
         // The whole text is re-read, so raw blocks come from the re-read alone.
         val nonBlockBase = baseSpans.filterNot {
             BlockStyleManager.isBlockStyle(it.style) || it.style is MarkupStyle.Passthrough
@@ -1575,13 +1606,76 @@ class HyphenTextState(
     }
 
     /**
+     * Checks that reopening what [toMarkdown] returns would show what the editor shows now.
+     *
+     * Call it before writing a file. It reads [markdown] the way a fresh editor would and
+     * compares the result with this editor's text and styles. Anything but
+     * [SaveCheck.Matches] means the file, once reopened, would not be what the user sees:
+     * keep the previous copy of the file, and consider telling the user.
+     *
+     * The check reads the whole document again, so its cost is that of opening the file.
+     *
+     * @param markdown The text about to be saved. Defaults to [toMarkdown].
+     */
+    fun checkSave(markdown: String = toMarkdown()): SaveCheck {
+        val reopened = try {
+            HyphenTextState(markdown, triggerConfigs)
+        } catch (failure: Exception) {
+            return SaveCheck.Unreadable(failure)
+        }
+        reopened.parseFailure?.let { return SaveCheck.Unreadable(it) }
+
+        val shown = text
+        val read = reopened.text
+        if (shown != read) {
+            val shortest = minOf(shown.length, read.length)
+            var offset = 0
+            while (offset < shortest && shown[offset] == read[offset]) offset++
+            return SaveCheck.TextDiffers(
+                offset = offset,
+                inEditor = excerpt(shown, offset),
+                whenReopened = excerpt(read, offset),
+            )
+        }
+
+        val mine = comparableSpans(spans)
+        val theirs = comparableSpans(reopened.spans)
+        if (mine != theirs) {
+            return SaveCheck.StylesDiffer(
+                onlyInEditor = mine.filterNot { it in theirs },
+                onlyWhenReopened = theirs.filterNot { it in mine },
+            )
+        }
+        return SaveCheck.Matches
+    }
+
+    private fun excerpt(text: String, offset: Int): String {
+        val start = (offset - SAVE_CHECK_CONTEXT).coerceAtLeast(0)
+        val end = (offset + SAVE_CHECK_CONTEXT).coerceAtMost(text.length)
+        return text.substring(start, end)
+    }
+
+    /** Spans in one order, without unfinished mentions, with line-end spaces as plain spaces. */
+    private fun comparableSpans(spans: List<MarkupStyleRange>): Set<MarkupStyleRange> =
+        spans.mapNotNullTo(LinkedHashSet()) { span ->
+            when (val style = span.style) {
+                is MarkupStyle.Mention -> if (style.id.isEmpty()) null else span
+                is MarkupStyle.Passthrough ->
+                    if (style.rawMarkdown.indexOf('\u00A0') == -1) span
+                    else span.copy(style = MarkupStyle.Passthrough(style.rawMarkdown.replace('\u00A0', ' ')))
+                else -> span
+            }
+        }
+
+    /**
      * Programmatically replaces the entire contents of the editor with new Markdown.
      * This resets the undo/redo history and clears any pending overrides.
      * * @param markdown The Markdown string to parse and display.
      */
     fun setMarkdown(markdown: String) {
         val normalized = normalizeLineEndings(markdown)
-        val markdownResult = MarkdownProcessor.process(normalized, 0, triggerConfigs)
+        parseFailure = null
+        val markdownResult = readMarkdown { MarkdownProcessor.process(normalized, 0, triggerConfigs) }
         applyLoadedMarkdown(normalized, markdownResult)
     }
 
@@ -1601,9 +1695,19 @@ class HyphenTextState(
      */
     suspend fun setMarkdownAsync(markdown: String) {
         val normalized = normalizeLineEndings(markdown)
+        // The failure is carried back to the calling thread before it is stored.
+        var failure: Exception? = null
         val markdownResult = withContext(Dispatchers.Default) {
-            MarkdownProcessor.process(normalized, 0, triggerConfigs)
+            try {
+                MarkdownProcessor.process(normalized, 0, triggerConfigs)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                failure = e
+                null
+            }
         }
+        parseFailure = failure
         applyLoadedMarkdown(normalized, markdownResult)
     }
 
@@ -1656,7 +1760,7 @@ class HyphenTextState(
 
     private fun mergeBlockSpansFromMarkdown(baseSpans: List<MarkupStyleRange>, cursor: Int) {
         val current = textFieldState.text
-        val result = MarkdownProcessor.process(text, cursor)
+        val result = readMarkdown { MarkdownProcessor.process(text, cursor) }
         // The whole text is re-read here, so the re-read decides what is a raw block. A raw
         // block carried over from before would keep the text it held before the change.
         val inlineSpans = baseSpans.filterNot {
@@ -1842,6 +1946,11 @@ class HyphenTextState(
                 MarkdownSerializer.isBareAutolinkUrl(style.url) &&
                 sliceEquals(previousText, span.start, span.end, style.url)
         }
+    }
+
+    private companion object {
+        /** Characters shown on each side of the first difference in [SaveCheck.TextDiffers]. */
+        const val SAVE_CHECK_CONTEXT = 30
     }
 
     private fun charsEqual(a: CharSequence, b: CharSequence): Boolean {
