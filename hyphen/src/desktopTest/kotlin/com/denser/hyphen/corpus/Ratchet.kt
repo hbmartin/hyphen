@@ -35,38 +35,48 @@ data class Finding(
  * Each line ends in `todo` (a fault still to fix) or `accepted` (a difference that has
  * been looked at and agreed). Run with `-Pratchet.update=true` to rewrite the lists from
  * what the tests found; `accepted` lines keep their status.
+ *
+ * @param file The list.
+ * @param update True to rewrite the list from what is found, instead of comparing.
  */
-class Ratchet(private val name: String) {
+class Ratchet(private val file: File, private val update: Boolean) {
+
+    constructor(name: String) : this(
+        File(System.getProperty("hyphen.knownFailures.dir") ?: error("hyphen.knownFailures.dir is not set"), "$name.tsv"),
+        System.getProperty("hyphen.ratchet.update") == "true",
+    )
 
     private data class Entry(val kind: String, val hash: String, val status: String, val note: String)
 
-    private val file = File(
-        System.getProperty("hyphen.knownFailures.dir") ?: error("hyphen.knownFailures.dir is not set"),
-        "$name.tsv",
-    )
+    private val name: String get() = file.nameWithoutExtension
 
     /**
      * Compares [findings] with the list.
      *
-     * @param ran The ids of every input that was checked. Listed inputs outside it are
-     *   left alone, so a sampled run does not report the rest as fixed.
+     * @param ran The ids of every input that was checked.
+     * @param complete True when [ran] is everything the list is about. A listed input
+     *   that was not checked then no longer exists (it was renamed or removed, or its
+     *   place in the text moved), and its line has to go: left alone it would stay on the
+     *   list for good and be counted as a known failure nobody can see. False for a
+     *   sampled run, where listed inputs outside the sample are left alone.
      */
-    fun verify(findings: List<Finding>, ran: Set<String>) {
+    fun verify(findings: List<Finding>, ran: Set<String>, complete: Boolean = true) {
         val listed = read()
         val actual = findings.associateBy { it.key }
 
-        if (System.getProperty("hyphen.ratchet.update") == "true") {
-            write(listed, actual, ran)
+        if (update) {
+            write(listed, actual, ran, complete)
             return
         }
 
         val unlisted = actual.values.filter { it.key !in listed }
         val fixed = listed.keys.filter { it !in actual && it.substringBefore('\t') in ran }
+        val gone = if (complete) listed.keys.filter { it.substringBefore('\t') !in ran } else emptyList()
         val changed = actual.values.filter { finding ->
             val entry = listed[finding.key] ?: return@filter false
             entry.kind != finding.kind || entry.hash != finding.hash
         }
-        if (unlisted.isEmpty() && fixed.isEmpty() && changed.isEmpty()) return
+        if (unlisted.isEmpty() && fixed.isEmpty() && changed.isEmpty() && gone.isEmpty()) return
 
         val message = buildString {
             append("known-failures/$name.tsv no longer matches what the tests found.\n")
@@ -81,6 +91,10 @@ class Ratchet(private val name: String) {
             if (fixed.isNotEmpty()) {
                 append("\n${fixed.size} listed failure(s) now pass. Remove their lines:\n")
                 fixed.take(25).forEach { append("  ${it.replace('\t', ' ')}\n") }
+            }
+            if (gone.isNotEmpty()) {
+                append("\n${gone.size} listed failure(s) are for inputs that were not checked, so no longer exist. Remove their lines:\n")
+                gone.take(25).forEach { append("  ${it.replace('\t', ' ')}\n") }
             }
             append("\nTo rewrite the list from this run: ./gradlew :hyphen:desktopTest -Pratchet.update=true\n")
         }
@@ -99,8 +113,8 @@ class Ratchet(private val name: String) {
         }
     }
 
-    private fun write(listed: Map<String, Entry>, actual: Map<String, Finding>, ran: Set<String>) {
-        val kept = listed.filterKeys { it.substringBefore('\t') !in ran }
+    private fun write(listed: Map<String, Entry>, actual: Map<String, Finding>, ran: Set<String>, complete: Boolean) {
+        val kept = if (complete) emptyMap() else listed.filterKeys { it.substringBefore('\t') !in ran }
         val lines = sortedMapOf<String, String>()
         kept.forEach { (key, entry) -> lines[key] = line(key, entry) }
         actual.forEach { (key, finding) ->

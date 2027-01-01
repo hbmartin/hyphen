@@ -67,7 +67,7 @@ class CorpusTest {
             report.append("  ${case.text.length / 1024} KB in $ms ms${if (opened.isFailure) " (threw)" else ""}: ${case.id}\n")
         }
         CorpusRunner.report(if (everything) "tier-f-all.txt" else "tier-f.txt", report.toString())
-        if (!everything) Ratchet("tier-f").verify(findings, cases.map { it.id }.toSet())
+        if (!everything) Ratchet("tier-f").verify(findings, cases.map { it.id }.toSet(), complete = false)
     }
 
     /** The ten largest, then the rest in the order of a hash of their names, up to [size]. */
