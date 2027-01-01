@@ -1,0 +1,58 @@
+name: Mutation tests
+
+# Started by hand. PIT changes the compiled library one small step at a time and reports
+# the changes no test notices. The report is uploaded as an artifact.
+on:
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: Which tests judge the changes
+        type: choice
+        default: all
+        options:
+          - all
+          - unit
+      classes:
+        description: Classes to change, for example com.denser.hyphen.state.SpanManager*. Empty is markdown and state
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      TESTS: ${{ inputs.tests }}
+      CLASSES: ${{ inputs.classes }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install the Android platform the build compiles against
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0" > /dev/null
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/hyphen-corpus
+          key: hyphen-corpus-${{ hashFiles('corpus/corpus.lock.json') }}
+
+      - name: Mutation tests
+        run: |
+          classes=()
+          if [ -n "$CLASSES" ]; then classes=("-Pmutation.classes=$CLASSES"); fi
+          ./gradlew :hyphen:mutationTest "-Pmutation.tests=$TESTS" "${classes[@]}" --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutation-report
+          path: hyphen/build/reports/pitest
+          if-no-files-found: ignore

@@ -37,18 +37,18 @@ object CorpusRunner {
     /** An input that takes longer than this is reported as a hang. */
     const val TIMEOUT_MILLIS = 30_000L
 
-    class TimedOut : RuntimeException("did not finish in ${TIMEOUT_MILLIS / 1000} s")
+    class TimedOut(millis: Long = TIMEOUT_MILLIS) : RuntimeException("did not finish in ${millis / 1000} s")
 
-    /** Runs [block] on a thread with a fixed stack, giving up after [TIMEOUT_MILLIS]. */
-    fun <T> guarded(block: () -> T): Result<T> {
+    /** Runs [block] on a thread with a fixed stack, giving up after [timeoutMillis]. */
+    fun <T> guarded(timeoutMillis: Long = TIMEOUT_MILLIS, block: () -> T): Result<T> {
         val outcome = AtomicReference<Result<T>?>(null)
         val thread = Thread(null, {
             outcome.set(try { Result.success(block()) } catch (t: Throwable) { Result.failure(t) })
         }, "hyphen-check", STACK_BYTES)
         thread.isDaemon = true
         thread.start()
-        thread.join(TIMEOUT_MILLIS)
-        return outcome.get() ?: Result.failure(TimedOut())
+        thread.join(timeoutMillis)
+        return outcome.get() ?: Result.failure(TimedOut(timeoutMillis))
     }
 
     /** Rules 1 to 3 on every case. */

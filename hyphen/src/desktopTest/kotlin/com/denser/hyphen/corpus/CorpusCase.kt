@@ -64,6 +64,11 @@ object Corpus {
 
     fun has(suite: String): Boolean = !skipped && File(dir, "$suite.jsonl").isFile
 
+    /** Names of the fetched suites that start with [prefix]. */
+    fun suites(prefix: String): List<String> =
+        if (skipped) emptyList() else dir.listFiles { file -> file.extension == "jsonl" && file.name.startsWith(prefix) }
+            .orEmpty().map { it.nameWithoutExtension }.sorted()
+
     fun load(suite: String): List<CorpusCase> {
         val file = File(dir, "$suite.jsonl")
         check(file.isFile) {

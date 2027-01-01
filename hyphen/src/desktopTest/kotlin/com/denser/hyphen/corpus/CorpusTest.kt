@@ -3,6 +3,7 @@ package com.denser.hyphen.corpus
 import com.denser.hyphen.testing.SaveMode
 import org.junit.jupiter.api.Assumptions.assumeFalse
 import kotlin.test.Test
+import kotlin.test.assertTrue
 
 /**
  * Opens and saves every pinned outside input, and checks the result against the lists of
@@ -34,6 +35,47 @@ class CorpusTest {
 
     @Test
     fun tierC_editsStayInTheirBlock() = blockEdits("tier-c-block-edits", listOf("markdific"))
+
+    /**
+     * Real public documents: book chapters, design documents, documentation sites with
+     * front matter, and READMEs. Every pull request runs the same 200 of them (the ten
+     * largest and a fixed spread of the rest). `-Phyphen.realDocs=all` runs every one,
+     * and then only reports, because the list of known failures covers the 200.
+     */
+    @Test
+    fun tierF_realDocuments() {
+        assumeFalse(Corpus.skipped, "the corpus was left out with -Pcorpus.offline=skip")
+        val all = Corpus.suites("real-").flatMap { Corpus.load(it) }
+        assertTrue(all.isNotEmpty(), "tier F was not fetched")
+        val everything = System.getProperty("hyphen.realDocs") == "all"
+        val cases = if (everything) all else sampleOf(all, 200)
+        val findings = mutableListOf<Finding>()
+        val report = StringBuilder("${cases.size} of ${all.size} real documents, ${cases.sumOf { it.text.length } / 1024} KB\n")
+        for (mode in SaveMode.entries) {
+            cases.groupBy { it.suite }.toSortedMap().forEach { (suite, suiteCases) ->
+                val (suiteFindings, summary) = CorpusRunner.openSave(suite, suiteCases, mode)
+                findings += suiteFindings
+                report.append(summary).append('\n')
+            }
+        }
+        // How long the largest take to open, which is what a reader waits for.
+        report.append("Opening time of the ten largest:\n")
+        cases.sortedByDescending { it.text.length }.take(10).forEach { case ->
+            val start = System.nanoTime()
+            val opened = CorpusRunner.guarded { com.denser.hyphen.state.HyphenTextState(case.text) }
+            val ms = (System.nanoTime() - start) / 1_000_000
+            report.append("  ${case.text.length / 1024} KB in $ms ms${if (opened.isFailure) " (threw)" else ""}: ${case.id}\n")
+        }
+        CorpusRunner.report(if (everything) "tier-f-all.txt" else "tier-f.txt", report.toString())
+        if (!everything) Ratchet("tier-f").verify(findings, cases.map { it.id }.toSet())
+    }
+
+    /** The ten largest, then the rest in the order of a hash of their names, up to [size]. */
+    private fun sampleOf(all: List<CorpusCase>, size: Int): List<CorpusCase> {
+        val largest = all.sortedWith(compareByDescending<CorpusCase> { it.text.length }.thenBy { it.id }).take(10)
+        val rest = (all - largest.toSet()).sortedBy { CorpusCase.sha256(it.id.toByteArray()) }
+        return (largest + rest).take(size)
+    }
 
     /**
      * Hand-started tiers: MDX inputs and the public OSS-Fuzz corpora. They run only when

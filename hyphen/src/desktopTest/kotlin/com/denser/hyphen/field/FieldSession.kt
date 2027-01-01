@@ -42,6 +42,8 @@ import com.denser.hyphen.ui.HyphenBasicTextEditor
 class FieldSession internal constructor(
     private val test: DesktopComposeUiTest,
     val state: HyphenTextState,
+    /** The text the mounted field holds: the editor's, or the bare field's. */
+    val mounted: TextFieldState,
 ) {
     private val node: SemanticsNodeInteraction get() = test.onNodeWithTag(TAG)
     private val primary: Key = if (System.getProperty("os.name").orEmpty().startsWith("Mac")) Key.MetaLeft else Key.CtrlLeft
@@ -52,7 +54,7 @@ class FieldSession internal constructor(
     fun select(start: Int, end: Int = start): Boolean {
         node.performTextInputSelection(TextRange(start, end))
         idle()
-        return state.selection == TextRange(start, end)
+        return mounted.selection == TextRange(start, end)
     }
 
     fun type(text: String) {
@@ -170,7 +172,7 @@ fun <T> withField(
             setContent { Field(kind, state, plain) }
             onNodeWithTag(FieldSession.TAG).requestFocus()
             waitForIdle()
-            val session = FieldSession(this, state)
+            val session = FieldSession(this, state, if (kind == FieldKind.PlainTextField) plain else state.textFieldState)
             result = runCatching { session.block() }
         }
     } catch (t: Throwable) {

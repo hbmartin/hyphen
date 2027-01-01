@@ -1,0 +1,99 @@
+name: Fuzz
+
+# Started by hand. Runs one Jazzer target for a set time, or the hand-started corpus
+# tiers. A finding is printed as a saved-failure JSON: reduce it, add it under
+# hyphen/src/desktopTest/resources/regressions, and fix it. See docs/testing.md.
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: What to run
+        type: choice
+        default: fuzz
+        options:
+          - fuzz
+          - corpus tiers G and B-mdx
+          - pathological inputs at full size
+          - all real documents
+          - long property test
+      target:
+        description: Fuzz target
+        type: choice
+        default: editAnyFile
+        options:
+          - editAnyFile
+          - editGeneratedNote
+          - openAnyFile
+      duration:
+        description: How long to fuzz or run the property test, for example 30m or 5h
+        default: 30m
+      rules:
+        description: Rules to fail on (all, or numbers such as 1,5). Empty uses enforced-rules.txt
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      JOB: ${{ inputs.job }}
+      TARGET: ${{ inputs.target }}
+      DURATION: ${{ inputs.duration }}
+      RULES: ${{ inputs.rules }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install libraries for off-screen drawing
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgl1 fontconfig fonts-dejavu-core
+
+      - name: Install the Android platform the build compiles against
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0" > /dev/null
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/hyphen-corpus
+          key: hyphen-corpus-${{ hashFiles('corpus/corpus.lock.json') }}
+
+      - name: Run
+        run: |
+          rules=()
+          if [ -n "$RULES" ]; then rules=("-Phyphen.rules=$RULES"); fi
+          case "$JOB" in
+            fuzz)
+              ./gradlew :hyphen:fuzz "-Pfuzz.target=$TARGET" "-Pfuzz.duration=$DURATION" "${rules[@]}" --no-daemon
+              ;;
+            "corpus tiers G and B-mdx")
+              ./gradlew :hyphen:desktopTest -Pcorpus.tiers=B-mdx,G --tests '*CorpusTest.manualTiers' --no-daemon
+              ;;
+            "pathological inputs at full size")
+              ./gradlew :hyphen:desktopTest -Phyphen.pathological=full --tests '*PathologicalTest*' --no-daemon
+              ;;
+            "all real documents")
+              ./gradlew :hyphen:desktopTest -Phyphen.realDocs=all --tests '*CorpusTest.tierF*' --no-daemon
+              ;;
+            "long property test")
+              seconds=$(( $(echo "$DURATION" | sed -E 's/^([0-9]+)h$/\1*3600/; s/^([0-9]+)m$/\1*60/; s/^([0-9]+)s$/\1/') ))
+              ./gradlew :hyphen:desktopTest --tests '*EditorPropertyTest*' "-Phyphen.property.seconds=$seconds" "-Phyphen.survey.seconds=$seconds" "${rules[@]}" --no-daemon
+              ;;
+          esac
+
+      - name: Upload findings and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-results
+          path: |
+            hyphen/build/reports/hyphen
+            hyphen/build/fuzz/crash-*
+            hyphen/build/fuzz/timeout-*
+          if-no-files-found: ignore

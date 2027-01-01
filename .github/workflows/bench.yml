@@ -1,0 +1,82 @@
+name: Keystroke times
+
+# Started by hand. Times a keystroke on the base branch and on this branch, on the same
+# machine, and fails if this branch is slower by more than the tolerance.
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Branch to compare with
+        default: main
+      tolerance:
+        description: How much slower than the base counts as a failure (1.25 is 25%)
+        default: '1.25'
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      BASE: ${{ inputs.base }}
+      TOLERANCE: ${{ inputs.tolerance }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install libraries for off-screen drawing
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgl1 fontconfig fonts-dejavu-core
+
+      - name: Install the Android platform the build compiles against
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0" > /dev/null
+
+      - name: Time the base branch
+        run: |
+          git worktree add "$RUNNER_TEMP/base" "origin/$BASE"
+          cd "$RUNNER_TEMP/base"
+          if ./gradlew :hyphen:keystrokeBench --no-daemon; then
+            cp hyphen/build/reports/hyphen/keystroke-bench.tsv "$RUNNER_TEMP/baseline.tsv"
+          else
+            echo "The base branch has no keystroke benchmark yet; this run only records times."
+          fi
+
+      - name: Time this branch
+        run: |
+          if [ -f "$RUNNER_TEMP/baseline.tsv" ]; then
+            ./gradlew :hyphen:keystrokeBench "-Pbench.baseline=$RUNNER_TEMP/baseline.tsv" "-Pbench.tolerance=$TOLERANCE" --no-daemon
+          else
+            ./gradlew :hyphen:keystrokeBench --no-daemon
+          fi
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo '### This branch'
+            echo '```'
+            cat hyphen/build/reports/hyphen/keystroke-bench.tsv 2>/dev/null || echo 'no result'
+            echo '```'
+            if [ -f "$RUNNER_TEMP/baseline.tsv" ]; then
+              echo "### Base ($BASE)"
+              echo '```'
+              cat "$RUNNER_TEMP/baseline.tsv"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: keystroke-times
+          path: hyphen/build/reports/hyphen/keystroke-bench.tsv
+          if-no-files-found: ignore

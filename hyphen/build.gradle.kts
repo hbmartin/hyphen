@@ -118,7 +118,7 @@ val desktopTestClasspath = files(desktopTestCompilation.output.allOutputs, deskt
 
 val corpusLock = rootProject.layout.projectDirectory.file("corpus/corpus.lock.json")
 val corpusDir = layout.buildDirectory.dir("corpus")
-val corpusTiers = providers.gradleProperty("corpus.tiers").orElse("A,A-extra,B,C,seed")
+val corpusTiers = providers.gradleProperty("corpus.tiers").orElse("A,A-extra,B,C,F,seed")
 val corpusCache = providers.gradleProperty("corpus.cache")
     .orElse(providers.systemProperty("user.home").map { "$it/.cache/hyphen-corpus" })
 val corpusSkipped = providers.gradleProperty("corpus.offline").map { it == "skip" }.orElse(false)
@@ -250,6 +250,31 @@ tasks.register<Test>("fuzz") {
     providers.gradlePropertiesPrefixedBy("hyphen.").get().forEach { (name, value) -> systemProperty(name, value) }
     workingDir = fuzzDir.get().asFile
     doFirst { workingDir.mkdirs() }
+    maxHeapSize = "2g"
+    outputs.upToDateWhen { false }
+    testLogging {
+        showStandardStreams = true
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
+
+// Keystroke timing in the real text field, started by hand:
+//   ./gradlew :hyphen:keystrokeBench
+//   ./gradlew :hyphen:keystrokeBench -Pbench.sizes=10,50 -Pbench.baseline=/path/to/keystroke-bench.tsv
+tasks.register<Test>("keystrokeBench") {
+    group = "verification"
+    description = "Times a keystroke at several note sizes (see docs/testing.md)."
+    dependsOn("desktopTestClasses")
+    testClassesDirs = desktopTestCompilation.output.classesDirs
+    classpath = desktopTestClasspath
+    useJUnitPlatform()
+    filter { includeTestsMatching("com.denser.hyphen.bench.KeystrokeBench") }
+    systemProperty("hyphen.bench", "true")
+    providers.gradleProperty("bench.sizes").orNull?.let { systemProperty("hyphen.bench.sizes", it) }
+    providers.gradleProperty("bench.baseline").orNull?.let { systemProperty("hyphen.bench.baseline", it) }
+    providers.gradleProperty("bench.tolerance").orNull?.let { systemProperty("hyphen.bench.tolerance", it) }
+    systemProperty("hyphen.reports.dir", layout.buildDirectory.dir("reports/hyphen").get().asFile.absolutePath)
     maxHeapSize = "2g"
     outputs.upToDateWhen { false }
     testLogging {

@@ -72,8 +72,9 @@ fun main(args: Array<String>) {
             val manualTier = archive["manualTier"]?.jsonPrimitive?.content
             if (tier !in tiers && manualTier !in tiers) return@let
             val bytes = fetcher.cached("https://codeload.github.com/$repo/zip/$commit")
+            val includes = archive.getValue("include").jsonArray.map { it.jsonPrimitive.content }
             val entries = Extractors.zipEntries(bytes, stripTopFolder = true)
-                .filter { Extractors.matchesGlob(archive.string("include"), it.first) }
+                .filter { entry -> includes.any { Extractors.matchesGlob(it, entry.first) } }
                 .sortedBy { it.first }
             val digest = CorpusCase.sha256(
                 entries.joinToString("") { "${it.first}\t${CorpusCase.sha256(it.second)}\n" }.toByteArray(),
@@ -86,6 +87,10 @@ fun main(args: Array<String>) {
             val all = when (val format = archive.string("format")) {
                 "mdastic-json" -> entries.flatMap { (path, content) ->
                     Extractors.mdasticFixtures(suite, path, decodeStrict(content, path))
+                }
+                // Real documents: every matching file is one input.
+                "markdown-files" -> entries.map { (path, content) ->
+                    CorpusCase("$suite#$path", suite, suite, emptyList(), decodeStrict(content, path))
                 }
                 else -> error("Unknown archive format '$format' in the corpus lockfile")
             }
@@ -295,7 +300,17 @@ object Extractors {
         return entries
     }
 
-    /** `*` matches within one folder; nothing else is special. */
-    fun matchesGlob(glob: String, path: String): Boolean =
-        Regex(glob.split('*').joinToString("[^/]*") { Regex.escape(it) }).matches(path)
+    // One star matches within a folder; two stars and a slash match any number of folders.
+    fun matchesGlob(glob: String, path: String): Boolean {
+        val pattern = StringBuilder()
+        var i = 0
+        while (i < glob.length) {
+            when {
+                glob.startsWith("**/", i) -> { pattern.append("(?:.*/)?"); i += 3 }
+                glob[i] == '*' -> { pattern.append("[^/]*"); i++ }
+                else -> { pattern.append(Regex.escape(glob[i].toString())); i++ }
+            }
+        }
+        return Regex(pattern.toString()).matches(path)
+    }
 }

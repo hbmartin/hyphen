@@ -1,0 +1,239 @@
+# Testing Hyphen
+
+The editor holds people's notes, so the tests are built around one question: after opening, editing and saving, is the file what the user meant? This page says what is checked, where the inputs come from, and how to run each part.
+
+The faults these tests were built to find are listed in [eink-readiness.md](eink-readiness.md).
+
+## Quick start
+
+```bash
+./gradlew :hyphen:desktopTest
+```
+
+```bash
+./gradlew :hyphen:testAndroidHostTest
+```
+
+The first runs everything that runs on a pull request: unit tests, the corpus, fixtures, saved failures, a short random test, the real-field replay and the redraw count. It takes about a minute after the first download. The second runs the shared tests again as Android unit tests.
+
+## The seven rules
+
+Every test that applies edits checks the same rules, in `hyphen/src/commonTest/kotlin/com/denser/hyphen/testing/EditorRules.kt`.
+
+| # | Rule | What breaking it looks like |
+| --- | --- | --- |
+| 1 | Nothing throws: open, each edit, save, undo, redo | The app crashes |
+| 2 | Open and save gives back the same file | A file changes just by being opened |
+| 3 | Save, reopen, save gives the same file again | The file keeps changing on every save |
+| 4 | After any edit, the editor equals a fresh editor loaded from its own save | What you see is not what was saved |
+| 5 | Every raw block (table, code fence, rule) saves exactly the text on screen | An edit is missing from the saved file |
+| 6 | An edit changes only its own top-level block in the saved file, and moving the caret changes nothing | Text you did not touch is rewritten |
+| 7 | Undo restores text, styles and save exactly; redo reverses it | Undo leaves the note in a third state |
+
+Rule 2 is checked in two modes. **Normal** is what a user gets. **Forced** treats every block as edited, so it measures the code that writes Markdown rather than the shortcut that copies untouched text back. Until that shortcut exists the two modes give the same numbers.
+
+A top-level block is a paragraph, or a whole list, quote, table or fence: the text between blank lines that the parser treats as one unit.
+
+## How edits are applied
+
+Tests describe edits as a script, one edit per line:
+
+```
+insert 5 "x"
+backspace 12
+enter 40
+style 0 7 Bold
+checkbox 3
+select 18 18
+undo
+```
+
+The edit kinds are `insert`, `delete`, `replace`, `ime` (a keyboard replacing a range, as autocorrect does), `backspace`, `enter`, `tab`, `shifttab`, `style`, `checkbox`, `clear`, `codeblock`, `select`, `undo` and `redo`. Positions are offsets in the text on screen.
+
+Two things run a script:
+
+- **The headless driver** (`EditorDriver`) calls the same functions the text field calls, with no screen. It runs tens of thousands of cases a minute, so the random tests use it.
+- **The real text field** (`FieldSession`) is the actual editor drawn off screen at 600 × 800. The caret is placed through the field's own selection action, text arrives as typed text, and keys arrive as key presses.
+
+`RealFieldReplayTest` runs scripts through both and compares them after every step. That is what lets a failure found headless be called something a user can reach. It already found one thing the driver had wrong: the real field runs its input filter when the caret moves, and that alone can change the saved file.
+
+The driver can still put the caret where a user cannot, inside a marker the field draws as one glyph. Each saved failure records whether the real field reproduces it (`userReachable`).
+
+## Where the inputs come from
+
+| Tier | What | Inputs | Rules | Runs |
+| --- | --- | --- | --- | --- |
+| A | The GFM specification, extensions and regression file from `github/cmark-gfm` | 728 | 1–3 in both modes, meaning check, one edit per line for rules 1, 5, 6 | every pull request |
+| A-extra | Other cmark-gfm test files | 22 | 1–3 | every pull request |
+| B | Other parsers' test suites, through `remorses/mdastic` | 12,223 | 1–3 | every pull request |
+| C | `markdific/markdown-compatibility-test`, whole and by section | 31 | 1–3, one edit per line | every pull request |
+| D | Our own fixtures | 103 | 1–5, and what is drawn | every pull request |
+| E | Saved failures | 30 | all seven, exact save where given | every pull request |
+| F | Real public documents | 200 of 1,906 | 1–3, opening time | every pull request; all by hand |
+| G | OSS-Fuzz corpora of three parsers | about 35,000 | 1–3 | by hand |
+| H | Inputs built to be slow or deep | 40 generators, 7 nesting cases | no crash, time, growth | small sizes every pull request; full sizes by hand |
+
+Tiers A, B, C, F and G are downloaded and checked against [`corpus/corpus.lock.json`](../corpus/corpus.lock.json). Nothing third-party is committed. See [`corpus/README.md`](../corpus/README.md).
+
+**Same meaning.** When a saved file differs from the original, both are rendered to HTML with commonmark-java and its GFM extensions. Each difference is then filed as *different text with the same meaning* (`__a__` saved as `**a**`) or *different meaning* (a link that lost its title).
+
+## Known failures only shrink
+
+The tests were written before the fixes, so many inputs fail today. Each suite has a list under `hyphen/src/desktopTest/resources/known-failures/`:
+
+```
+# input	rule	mode	kind	hash	status	note
+gfm-spec#173	OpenSaveIdentical	Normal	same-meaning	3b1f0a9c22d1	todo
+```
+
+A test fails when
+
+- an input fails that is not on its list,
+- a listed input fails in a different way, or
+- **a listed input now passes.**
+
+The third is what makes the lists shrink: a fix is not finished until its lines are removed. To rewrite the lists after a fix:
+
+```bash
+./gradlew :hyphen:desktopTest -Pratchet.update=true
+```
+
+Review the diff before committing. Lines should only disappear.
+
+`status` is `todo` (a fault to fix) or `accepted` (looked at and agreed to be correct or out of scope, with a reason in `note`). Updating never changes a status, and every `accepted` line is named in the pull request that adds it.
+
+## Fixtures: what should be drawn
+
+`hyphen/src/desktopTest/resources/fixtures/` holds one `.md` file per feature. A file next to it with the ending `.expect` says what the editor should draw:
+
+```
+# One tilde is strikethrough on GitHub. It is saved back as one tilde.
+status: drawn
+text "gone stays\n"
+Strikethrough "gone"
+not Italic
+any Blockquote
+kind Table
+```
+
+| Line | Meaning |
+| --- | --- |
+| `status: drawn` or `status: source-on-purpose` | Whether the feature is drawn, or deliberately left as source |
+| `text "..."` | The text on screen, markers removed |
+| `Style "text"` | This style covers exactly this text |
+| `any Style` | The style appears somewhere |
+| `not Style` | The style does not appear |
+| `kind Table` | Every raw block here is one the editor treats as this kind |
+
+Files whose exact bytes matter (line endings, a byte order mark, control characters) are in `escaped.json` as escaped strings, so that an editor or Git cannot change them.
+
+`./gradlew :hyphen:desktopTest --tests '*describeWhatIsDrawn*'` writes what is drawn today for every fixture to `hyphen/build/reports/hyphen/fixtures-drawn.txt`.
+
+## Saved failures
+
+A failure found by any random test is reduced and kept as a JSON file in `hyphen/src/desktopTest/resources/regressions/`:
+
+```json
+{
+  "id": "fault-06-space-inside-closing-marker",
+  "foundBy": "review, fault 6",
+  "rule": "MatchesFreshLoad",
+  "kind": "styles",
+  "userReachable": "yes",
+  "source": "*it*\n",
+  "expectedSave": "*it* \n",
+  "script": [
+    "insert 2 \" \""
+  ]
+}
+```
+
+It is replayed against all seven rules on every pull request, and stays for good. `expectedSave` is optional and says exactly what the save must be.
+
+To try a script by hand and see each step:
+
+```bash
+./gradlew :hyphen:desktopTest --tests '*TryScript*' -Phyphen.try=/path/to/cases.txt
+```
+
+Each line of the file is a quoted source, a tab, and edits separated by `;`. The result is `hyphen/build/reports/hyphen/try-script.txt`.
+
+## Random tests
+
+Three things generate cases. All build a note from Markdown pieces (including front matter, alerts, footnotes, math, wiki-links, Windows line endings and a byte order mark), apply up to six edits, and check the rules after each.
+
+| Test | How | Runs |
+| --- | --- | --- |
+| `EditorPropertyTest` | Kotest property test, 30 seconds, seed printed | every pull request |
+| `EditorFuzzTest` | Jazzer: coverage decides which inputs to keep and change | saved inputs every pull request; fuzzing by hand |
+| `RealFieldReplayTest.surveyOfGeneratedCases` | 60 generated cases through the real field | every pull request, report only |
+
+**Which rules fail the build.** Random tests fail only on the rules named in `hyphen/src/desktopTest/resources/enforced-rules.txt`. A rule is added there when the last known fault that breaks it is fixed. Until then random inputs would only keep finding faults that are already saved, and the build could never be green. `-Phyphen.rules=all` or `-Phyphen.rules=1,5` overrides the file for one run.
+
+`EditorPropertyTest.surveyOfAllRules` never fails. It counts which rule breaks first and how often, and writes `property-survey.txt` with reduced examples.
+
+```bash
+./gradlew :hyphen:desktopTest --tests '*EditorPropertyTest*' -Phyphen.seed=20260101 -Phyphen.property.seconds=300
+```
+
+```bash
+./gradlew :hyphen:fuzz -Pfuzz.target=editAnyFile -Pfuzz.duration=30m -Phyphen.rules=1,5
+```
+
+The fuzz targets are `openAnyFile` (any bytes as a file), `editAnyFile` (any bytes as a file plus edits) and `editGeneratedNote` (bytes steer the generator). The corpus is copied in as seeds. A finding prints itself as a saved-failure JSON.
+
+## Mutation testing
+
+PIT changes the compiled library one small step at a time and reports the changes no test notices.
+
+```bash
+./gradlew :hyphen:mutationTest
+```
+
+```bash
+./gradlew :hyphen:mutationTest -Pmutation.tests=unit '-Pmutation.classes=com.denser.hyphen.state.SpanManager*'
+```
+
+It covers `markdown` and `state`, leaving out the mention scanners, which the e-ink editor does not use. The report is `hyphen/build/reports/pitest/index.html`. The aim is 80% per file. Some changes are in code the Kotlin compiler adds, so survivors are read, not chased to zero.
+
+## Speed and redraws
+
+```bash
+./gradlew :hyphen:keystrokeBench
+```
+
+Times one keystroke in the real field at 10, 50 and 150 KB for styled, list-heavy and table-heavy notes: the median of 15 keys after 6 warm-up keys. "Editor code only" is the same key through the headless driver, which leaves out layout and drawing. Times depend on the machine, so compare only with a baseline from the same machine:
+
+```bash
+./gradlew :hyphen:keystrokeBench -Pbench.baseline=/path/to/keystroke-bench.tsv
+```
+
+`RedrawCountTest` counts frames whose pixels change, stepping time by hand. An idle editor must not change, and one key should change the screen once. It runs on every pull request because the count is exact.
+
+## What runs when
+
+| When | What |
+| --- | --- |
+| Every pull request (`.github/workflows/checks.yml`) | Desktop tests; Android unit tests; JS, Wasm and sample builds |
+| By hand (`fuzz.yml`, `bench.yml`, `mutation.yml`) | Fuzzing, keystroke times, mutation testing, tiers G and H at full size |
+
+## Reports
+
+Everything a run learned is under `hyphen/build/reports/hyphen/`:
+
+| File | What |
+| --- | --- |
+| `tier-a.txt`, `tier-b.txt`, `tier-c.txt`, `tier-f.txt` | Identical, same meaning, different meaning and crashes per suite and mode |
+| `fixtures-display.txt` | Fixtures not drawn as their `.expect` file says, with what was drawn |
+| `regressions.txt` | Saved failures that still fail |
+| `field-replay.txt`, `field-survey.txt` | Real field compared with the driver |
+| `property-survey.txt` | Which rule random cases break first |
+| `redraw.txt` | Screen changes per scenario |
+| `pathological.txt`, `pathological-full.tsv` | Time to open each built input |
+| `keystroke-bench.tsv` | Keystroke times |
+
+## Not covered yet
+
+- **Android keyboards.** Composing text, autocorrect and swipe typing are imitated by the `ime` edit, not run on a device.
+- **Screenshots.** Golden images for each drawn feature come with the features themselves.
+- **The device.** Nothing here runs on an e-ink screen.
