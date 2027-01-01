@@ -194,7 +194,7 @@ PIT changes the compiled library one small step at a time and reports the change
 ./gradlew :hyphen:mutationTest -Pmutation.tests=unit '-Pmutation.classes=com.denser.hyphen.state.SpanManager*'
 ```
 
-It covers `markdown` and `state`, leaving out the mention scanners, which the e-ink editor does not use. The report is `hyphen/build/reports/pitest/index.html`. The aim is 80% per file. Some changes are in code the Kotlin compiler adds, so survivors are read, not chased to zero.
+It covers `markdown` and `state`, leaving out the mention scanners, which the e-ink editor does not use. By default the unit tests, fixtures and saved failures judge each change. `-Pmutation.tests=unit` uses the unit tests alone, and `-Pmutation.tests=corpus` adds the GFM specification, which takes over an hour. The report is `hyphen/build/reports/pitest/index.html`. The aim is 80% per file. Some changes are in code the Kotlin compiler adds, so survivors are read, not chased to zero.
 
 ## Speed and redraws
 

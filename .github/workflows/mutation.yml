@@ -12,6 +12,7 @@ on:
         options:
           - all
           - unit
+          - corpus
       classes:
         description: Classes to change, for example com.denser.hyphen.state.SpanManager*. Empty is markdown and state
         default: ''
@@ -22,7 +23,7 @@ permissions:
 jobs:
   mutation:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 350
     env:
       TESTS: ${{ inputs.tests }}
       CLASSES: ${{ inputs.classes }}
