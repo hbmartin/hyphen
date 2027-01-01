@@ -1,0 +1,12 @@
+{
+  "id": "fault-11-other-lists-renumbered",
+  "foundBy": "plan, phase 2 item 7",
+  "rule": "EditStaysInBlock",
+  "kind": "changed-before-block",
+  "userReachable": "yes",
+  "source": "5. five\n6. six\n\n```\n3. in a fence\n```\n\npara\n",
+  "expectedSave": "5. five\n6. six\n\n```\n3. in a fence\n```\n\n1. para\n",
+  "script": [
+    "style 41 41 OrderedList"
+  ]
+}

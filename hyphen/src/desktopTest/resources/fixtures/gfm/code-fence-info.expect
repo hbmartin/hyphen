@@ -1,0 +1,3 @@
+status: drawn
+Raw "```c++ title=\"main.cpp\" {1,3}\nint main() {}\n```"
+kind CodeFence

@@ -1,0 +1,4 @@
+# A non-breaking space is text, not a list marker separator or a style edge.
+status: drawn
+Bold "bold\u00a0text"
+not BulletList

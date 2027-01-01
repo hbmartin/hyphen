@@ -1,0 +1,4 @@
+# input	rule	mode	kind	hash	status	note
+# status is todo (a fault to fix) or accepted (looked at and agreed). See docs/testing.md.
+idle-caret-shown	Redraw	Normal	6-changes	68bcbe4005d0	todo
+key-caret-shown	Redraw	Normal	6-changes	68bcbe4005d0	todo

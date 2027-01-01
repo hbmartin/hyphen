@@ -1,0 +1,11 @@
+{
+  "id": "rule6-changed-after-block-e1a45e9c",
+  "foundBy": "property survey, seed 20260101",
+  "rule": "EditStaysInBlock",
+  "kind": "changed-after-block",
+  "userReachable": "yes",
+  "source": "\n_[x]_",
+  "script": [
+    "insert 0 \"a\""
+  ]
+}

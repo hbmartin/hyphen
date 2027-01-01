@@ -1,0 +1,6 @@
+# Math is protected as source, so its asterisks and underscores are left alone. It is not drawn.
+status: drawn
+Raw "$e^{i\\pi} + 1 = 0$"
+Raw "$a*b*c$"
+Raw "$x_i + y_i$"
+not Italic

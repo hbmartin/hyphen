@@ -1,0 +1,9 @@
+{
+  "id": "fault-05-link-title-dropped",
+  "foundBy": "review, fault 5",
+  "rule": "OpenSaveIdentical",
+  "kind": "different-meaning",
+  "userReachable": "yes",
+  "source": "[a](https://example.com \"Title\")\n",
+  "script": []
+}

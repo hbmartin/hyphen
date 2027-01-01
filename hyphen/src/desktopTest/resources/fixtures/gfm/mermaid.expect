@@ -1,0 +1,4 @@
+# Mermaid stays a code block.
+status: source-on-purpose
+Raw "```mermaid\ngraph TD\n  A --> B\n  B --> C\n```"
+kind CodeFence

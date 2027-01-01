@@ -1,0 +1,9 @@
+{
+  "id": "fault-05-angle-link-broken",
+  "foundBy": "review, fault 5",
+  "rule": "OpenSaveIdentical",
+  "kind": "different-meaning",
+  "userReachable": "yes",
+  "source": "[a](</my uri>)\n",
+  "script": []
+}

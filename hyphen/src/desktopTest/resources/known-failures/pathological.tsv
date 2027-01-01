@@ -1,0 +1,5 @@
+# input	rule	mode	kind	hash	status	note
+# status is todo (a fault to fix) or accepted (looked at and agreed). See docs/testing.md.
+nesting: 2,000 nested quotes	Pathological	Normal	threw-StackOverflowError	b40c8a71343d	todo
+small: many checkbox look-alikes	Pathological	Normal	threw-MarkdownParsingException	962627a88115	todo
+small: nested strong and emphasis	Pathological	Normal	threw-StackOverflowError	a52b31fb9bdd	todo

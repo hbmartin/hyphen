@@ -1,0 +1,7 @@
+# The [!NOTE] line stays in the text so the save is exact.
+status: drawn
+Alert(NOTE) "> [!NOTE]\n> Useful information."
+Alert(TIP) "> [!TIP]\n> Helpful advice."
+Alert(IMPORTANT) "> [!IMPORTANT]\n> Key information."
+Alert(WARNING) "> [!WARNING]\n> Urgent information."
+Alert(CAUTION) "> [!CAUTION]\n> Risks of an action."

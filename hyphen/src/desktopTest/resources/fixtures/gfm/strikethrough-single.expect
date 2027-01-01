@@ -1,0 +1,4 @@
+# One tilde is strikethrough on GitHub. It is saved back as one tilde.
+status: drawn
+text "gone stays\n"
+Strikethrough "gone"

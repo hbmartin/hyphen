@@ -1,0 +1,12 @@
+{
+  "id": "fault-12-checkbox-toggle-rewrites-marker",
+  "foundBy": "plan, phase 2 item 8",
+  "rule": "ExpectedSave",
+  "kind": "differs",
+  "userReachable": "yes",
+  "source": "* [ ] a\n* [ ] b\n",
+  "expectedSave": "* [x] a\n* [ ] b\n",
+  "script": [
+    "checkbox 7"
+  ]
+}

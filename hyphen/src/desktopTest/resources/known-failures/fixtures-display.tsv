@@ -1,0 +1,25 @@
+# input	rule	mode	kind	hash	status	note
+# status is todo (a fault to fix) or accepted (looked at and agreed). See docs/testing.md.
+escaped/bom	Display	Normal	1-unmet	70de4c7edbbd	todo
+escaped/nbsp	Display	Normal	2-unmet	a023fdf8c682	todo
+files/front-matter	Display	Normal	1-unmet	a48f44f087f5	todo
+files/front-matter-only	Display	Normal	1-unmet	2a45d87281b3	todo
+files/obsidian	Display	Normal	7-unmet	79582174928e	todo
+gfm/alert-lowercase	Display	Normal	1-unmet	f7436508c38d	todo
+gfm/alerts	Display	Normal	5-unmet	21ad17ec56d9	todo
+gfm/autolink-angle	Display	Normal	1-unmet	5842f724685b	todo
+gfm/autolink-email	Display	Normal	1-unmet	9e26fad75d1a	todo
+gfm/autolink-www	Display	Normal	1-unmet	99293f041cda	todo
+gfm/footnotes	Display	Normal	2-unmet	b17198596130	todo
+gfm/links-reference	Display	Normal	3-unmet	6db47a9677f7	todo
+gfm/list-bullet-plus	Display	Normal	3-unmet	f7a4d099063a	todo
+gfm/list-ordered-paren	Display	Normal	3-unmet	86ab5cfab47d	todo
+gfm/math-block	Display	Normal	1-unmet	a471a5ed32cc	todo
+gfm/math-inline	Display	Normal	4-unmet	faeb3b927608	todo
+gfm/quote-with-blocks	Display	Normal	3-unmet	4e03598a3922	todo
+gfm/strikethrough-single	Display	Normal	2-unmet	fa0672061d62	todo
+gfm/table-no-outer-pipes	Display	Normal	1-unmet	948f63898bf7	todo
+gfm/task-list-extra-space	Display	Normal	2-unmet	1c2bd6da5c0c	todo
+gfm/task-list-in-quote	Display	Normal	2-unmet	34a9b7a5cb9b	todo
+gfm/task-list-ordered	Display	Normal	2-unmet	11c7a245548a	todo
+gfm/task-list-plus	Display	Normal	2-unmet	0069109ac4c1	todo

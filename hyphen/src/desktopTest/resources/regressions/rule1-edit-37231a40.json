@@ -1,0 +1,12 @@
+{
+  "id": "rule1-edit-37231a40",
+  "foundBy": "property survey, seed 20260101",
+  "rule": "NoThrow",
+  "kind": "edit:MarkdownParsingException",
+  "userReachable": "no: driver-threw-only",
+  "source": "",
+  "script": [
+    "style 0 0 Checkbox",
+    "backspace 2"
+  ]
+}

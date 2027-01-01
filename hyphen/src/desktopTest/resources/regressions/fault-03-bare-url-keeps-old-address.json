@@ -1,0 +1,12 @@
+{
+  "id": "fault-03-bare-url-keeps-old-address",
+  "foundBy": "review, fault 3",
+  "rule": "MatchesFreshLoad",
+  "kind": "bare-url",
+  "userReachable": "yes",
+  "source": "see https://example.com now\n",
+  "expectedSave": "see htxtps://example.com now\n",
+  "script": [
+    "insert 6 \"x\""
+  ]
+}

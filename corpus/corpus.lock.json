@@ -1,0 +1,260 @@
+{
+  "version": 1,
+  "note": "Every outside test input, pinned. Nothing listed here is committed to this repository: the fetchCorpus task downloads each file, checks it against the checksum below, and fails if it differs. See corpus/README.md.",
+  "sources": [
+    {
+      "id": "cmark-gfm",
+      "repo": "github/cmark-gfm",
+      "commit": "7fe8904ee31fa24b772ae565c4908b1394850de6",
+      "license": "BSD-2-Clause; the specification text is CC-BY-SA-4.0",
+      "files": [
+        {
+          "suite": "gfm-spec",
+          "tier": "A",
+          "path": "test/spec.txt",
+          "format": "spec",
+          "cases": 672,
+          "sha256": "7d8e5814befec287ac116786d81ff14e0adc9b13295b4494649e995408fd871c"
+        },
+        {
+          "suite": "gfm-extensions",
+          "tier": "A",
+          "path": "test/extensions.txt",
+          "format": "spec",
+          "cases": 30,
+          "sha256": "a2a45e98be9fca95f564f927265a0f63beea6cae5369d1cf4bde44caa51b2a3a"
+        },
+        {
+          "suite": "gfm-regression",
+          "tier": "A",
+          "path": "test/regression.txt",
+          "format": "spec",
+          "cases": 26,
+          "sha256": "0920d7e8134d5e4ec3693f3f52d904b42de45e23a66c29f54fe714dc54213fd9"
+        },
+        {
+          "suite": "gfm-smart-punct",
+          "tier": "A-extra",
+          "path": "test/smart_punct.txt",
+          "format": "spec",
+          "cases": 16,
+          "sha256": "b1dcfb0e0b6f314cf087edc06f47d9271849da539acfbfac0b9d7b16f10139c9"
+        },
+        {
+          "suite": "gfm-full-info-string",
+          "tier": "A-extra",
+          "path": "test/extensions-full-info-string.txt",
+          "format": "spec",
+          "cases": 4,
+          "sha256": "dec5fc65880d74f97d5181e0b75466fbe12662cda8383d8b51fd78e06191092f"
+        },
+        {
+          "suite": "gfm-table-style-attributes",
+          "tier": "A-extra",
+          "path": "test/extensions-table-prefer-style-attributes.txt",
+          "format": "spec",
+          "cases": 1,
+          "sha256": "3d902a4a1ce48df5dd7910647602fbae4535d8bac6700e918280fe1d928a4cee"
+        },
+        {
+          "suite": "gfm-afl-seed",
+          "tier": "A-extra",
+          "path": "test/afl_test_cases/test.md",
+          "format": "whole",
+          "cases": 1,
+          "sha256": "5b3ff46b00550b1d515f5ccc6a2a0e0be509b54282d2fe3c1a965eedc1843d34"
+        },
+        {
+          "suite": "gfm-fuzzing-dictionary",
+          "tier": "seed",
+          "path": "test/fuzzing_dictionary",
+          "format": "dictionary",
+          "sha256": "6ee026fb980f7748fc3b5a98618190fc488961026a582153106150efb5ebae8f"
+        }
+      ]
+    },
+    {
+      "id": "mdastic",
+      "repo": "remorses/mdastic",
+      "commit": "5ae4543a0e92e580d5c92ea7bcbb481051b8ba75",
+      "license": "MIT",
+      "about": "One JSON file per upstream test suite: pulldown-cmark, cmark, commonmark.js, comrak, md4c, markdown-it, flexmark-java, goldmark, markdown-rs, math sets, regressions, real READMEs and small pathological cases. Inputs marked as MDX are a different language and go to the hand-started tier.",
+      "archive": {
+        "suite": "mdastic",
+        "tier": "B",
+        "include": [
+          "conformance/fixtures/*.json"
+        ],
+        "format": "mdastic-json",
+        "manualTag": "mdx",
+        "manualTier": "B-mdx",
+        "files": 135,
+        "cases": 15336,
+        "contentSha256": "1714ff302ddd6690e6e3736f40252578de788652c4b644674f89cf57f038d030"
+      }
+    },
+    {
+      "id": "markdific",
+      "repo": "markdific/markdown-compatibility-test",
+      "commit": "f13b82e969314fe0ff6605d21212d13805188e2d",
+      "license": "CC-BY-4.0",
+      "files": [
+        {
+          "suite": "markdific",
+          "tier": "C",
+          "path": "markdown-compatibility-test.md",
+          "format": "numbered-sections",
+          "cases": 31,
+          "sha256": "1c81e965953af4b786254562d18f51a5fe75ff3e37edb05523a6301b03d0ffb5"
+        }
+      ]
+    },
+    {
+      "id": "rust-book",
+      "repo": "rust-lang/book",
+      "commit": "0dc9b6b273e51160f839868c1b8287a4e4221cec",
+      "license": "MIT OR Apache-2.0",
+      "about": "The Rust Programming Language: long prose chapters with many code fences.",
+      "archive": {
+        "suite": "real-rust-book",
+        "tier": "F",
+        "include": [
+          "src/*.md"
+        ],
+        "format": "markdown-files",
+        "files": 112,
+        "cases": 112,
+        "contentSha256": "468afb0b66002fd7fbd254e5dce39065dc98e385de78eab21ca12a197d6cbe35"
+      }
+    },
+    {
+      "id": "rust-rfcs",
+      "repo": "rust-lang/rfcs",
+      "commit": "8d5464536b47165c6ddc2d51e5667a482b5c164a",
+      "license": "MIT OR Apache-2.0",
+      "about": "Rust RFCs: long design documents, up to 170 KB, with tables, footnotes and nested lists.",
+      "archive": {
+        "suite": "real-rust-rfcs",
+        "tier": "F",
+        "include": [
+          "text/*.md"
+        ],
+        "format": "markdown-files",
+        "files": 648,
+        "cases": 648,
+        "contentSha256": "f9c26abc110f71dffff3167965422c373b7fe85e0391d4eee8daee0f06f1e025"
+      }
+    },
+    {
+      "id": "jekyll-docs",
+      "repo": "jekyll/jekyll",
+      "commit": "97c3bdc822df9d5bea4c269b29a28de5a5e29d70",
+      "license": "MIT",
+      "about": "Jekyll documentation and release posts: YAML front matter and Liquid tags.",
+      "archive": {
+        "suite": "real-jekyll-docs",
+        "tier": "F",
+        "include": [
+          "docs/_docs/**/*.md",
+          "docs/_posts/*.md",
+          "docs/_tutorials/**/*.md"
+        ],
+        "format": "markdown-files",
+        "files": 105,
+        "cases": 105,
+        "contentSha256": "f8ff2c02aea895531c2967c7890d1fcf5af4c2661be7610bbd65f631cc9cc2ae"
+      }
+    },
+    {
+      "id": "hugo-docs",
+      "repo": "gohugoio/hugoDocs",
+      "commit": "ed1e911117c5f07bd752184aefaa7d70324b1f93",
+      "license": "Apache-2.0 (content/LICENSE.md)",
+      "about": "Hugo documentation: front matter, shortcodes, definition lists and tables.",
+      "archive": {
+        "suite": "real-hugo-docs",
+        "tier": "F",
+        "include": [
+          "content/en/**/*.md"
+        ],
+        "format": "markdown-files",
+        "files": 1039,
+        "cases": 1039,
+        "contentSha256": "22db788887cbffe2835120292cf389d378b76b63811f8cde87c38c1c784d968e"
+      }
+    },
+    {
+      "id": "awesome",
+      "repo": "sindresorhus/awesome",
+      "commit": "bc98e517ddca672f55f9857d714fc3ea3c3540b2",
+      "license": "CC0-1.0",
+      "about": "One 78 KB README that is almost all nested lists of links.",
+      "archive": {
+        "suite": "real-awesome",
+        "tier": "F",
+        "include": [
+          "readme.md"
+        ],
+        "format": "markdown-files",
+        "files": 1,
+        "cases": 1,
+        "contentSha256": "f2a70fa8c4aeebca9770f9bfabad8a7ce7fa294fa7a59ea46c1b516f3c214442"
+      }
+    },
+    {
+      "id": "markdown-test-file",
+      "repo": "mxstbr/markdown-test-file",
+      "commit": "803abba5c49b484c52ee46c78bde60db4dbfd403",
+      "license": "MIT",
+      "about": "A single file that uses every common Markdown feature.",
+      "archive": {
+        "suite": "real-markdown-test-file",
+        "tier": "F",
+        "include": [
+          "TEST.md"
+        ],
+        "format": "markdown-files",
+        "files": 1,
+        "cases": 1,
+        "contentSha256": "9b233333ac827f11070cd70314889c55c695ff5797f483e9f67bfd606e1e7dc4"
+      }
+    },
+    {
+      "id": "oss-fuzz-cmark",
+      "license": "Apache-2.0 (OSS-Fuzz); inputs are machine-made",
+      "about": "Public corpus backup of the cmark fuzzer. Not pinned: the newest copy is fetched, by hand-started runs only. A failure found here is minimized and committed as our own fixture.",
+      "url": "https://storage.googleapis.com/cmark-backup.clusterfuzz-external.appspot.com/corpus/libFuzzer/cmark_fuzzer/public.zip",
+      "zip": {
+        "suite": "oss-fuzz-cmark",
+        "tier": "G",
+        "format": "fuzz-inputs",
+        "stripHeaderBytes": 8,
+        "maxInputBytes": 10240
+      }
+    },
+    {
+      "id": "oss-fuzz-md4c",
+      "license": "Apache-2.0 (OSS-Fuzz); inputs are machine-made",
+      "url": "https://storage.googleapis.com/md4c-backup.clusterfuzz-external.appspot.com/corpus/libFuzzer/md4c_fuzz-mdhtml/public.zip",
+      "zip": {
+        "suite": "oss-fuzz-md4c",
+        "tier": "G",
+        "format": "fuzz-inputs",
+        "stripHeaderBytes": 8,
+        "maxInputBytes": 10240
+      }
+    },
+    {
+      "id": "oss-fuzz-pulldown-cmark",
+      "license": "Apache-2.0 (OSS-Fuzz); inputs are machine-made",
+      "url": "https://storage.googleapis.com/pulldown-cmark-backup.clusterfuzz-external.appspot.com/corpus/libFuzzer/pulldown-cmark_commonmark_js/public.zip",
+      "zip": {
+        "suite": "oss-fuzz-pulldown-cmark",
+        "tier": "G",
+        "format": "fuzz-inputs",
+        "stripHeaderBytes": 0,
+        "maxInputBytes": 10240
+      }
+    }
+  ]
+}

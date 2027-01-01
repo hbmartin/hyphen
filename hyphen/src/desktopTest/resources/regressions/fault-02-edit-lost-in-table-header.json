@@ -1,0 +1,12 @@
+{
+  "id": "fault-02-edit-lost-in-table-header",
+  "foundBy": "review, fault 2",
+  "rule": "RawBlocksCurrent",
+  "kind": "stale-raw-block",
+  "userReachable": "yes",
+  "source": "| a | b |\n| --- | --- |\n| 1 | 2 |\n",
+  "expectedSave": "| a | b |x\n| --- | --- |\n| 1 | 2 |\n",
+  "script": [
+    "insert 9 \"x\""
+  ]
+}

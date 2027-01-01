@@ -1,0 +1,11 @@
+{
+  "id": "rule6-caret-move-8972d391",
+  "foundBy": "property survey, seed 20260101",
+  "rule": "EditStaysInBlock",
+  "kind": "caret-move",
+  "userReachable": "yes",
+  "source": "[\u00a0http://b]()",
+  "script": [
+    "select 0 0"
+  ]
+}

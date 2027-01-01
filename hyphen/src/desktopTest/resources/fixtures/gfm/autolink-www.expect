@@ -1,0 +1,4 @@
+# The address gets http:// in front; the text does not.
+status: drawn
+text "see www.example.com/docs today\n"
+Link(http://www.example.com/docs) "www.example.com/docs"

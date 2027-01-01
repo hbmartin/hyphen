@@ -1,0 +1,9 @@
+{
+  "id": "rule4-text-3d299b6f",
+  "foundBy": "property survey, seed 20260101",
+  "rule": "MatchesFreshLoad",
+  "kind": "text",
+  "userReachable": "yes",
+  "source": "<http://a\u00a0a>",
+  "script": []
+}

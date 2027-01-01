@@ -1,0 +1,4 @@
+# The grid itself is checked by the table model tests and a screenshot.
+status: drawn
+any Raw
+kind Table

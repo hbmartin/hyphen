@@ -1,0 +1,11 @@
+{
+  "id": "rule6-changed-after-block-1babe0b2",
+  "foundBy": "property survey, seed 20260101",
+  "rule": "EditStaysInBlock",
+  "kind": "changed-after-block",
+  "userReachable": "yes",
+  "source": "``` a heading1. not a list\n```\n\n[http://]()e",
+  "script": [
+    "ime 26 28 \"a\""
+  ]
+}

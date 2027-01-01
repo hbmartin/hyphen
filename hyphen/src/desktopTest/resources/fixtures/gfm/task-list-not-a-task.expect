@@ -1,0 +1,5 @@
+status: drawn
+not CheckboxUnchecked
+not CheckboxChecked
+BulletList "- [] no space"
+BulletList "- [y] wrong letter"

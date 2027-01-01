@@ -1,0 +1,4 @@
+# Without a delimiter row this is text in GFM.
+status: source-on-purpose
+not Raw
+text "| not | a table |\n| just | text |\n"

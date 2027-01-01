@@ -1,0 +1,2 @@
+-  [x] two spaces after the marker
+-   [ ] three spaces

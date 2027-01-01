@@ -1,0 +1,12 @@
+# input	rule	mode	kind	hash	status	note
+# status is todo (a fault to fix) or accepted (looked at and agreed). See docs/testing.md.
+markdific#10@352	EditStaysInBlock	Forced	changed-before-block	075f22cadfc2	todo
+markdific#10@352	EditStaysInBlock	Normal	changed-before-block	075f22cadfc2	todo
+markdific#10@440	EditStaysInBlock	Forced	changed-before-block	075f22cadfc2	todo
+markdific#10@440	EditStaysInBlock	Normal	changed-before-block	075f22cadfc2	todo
+markdific#whole@1	EditStaysInBlock	Forced	changed-after-block	81f14fa73c53	todo
+markdific#whole@1	EditStaysInBlock	Normal	changed-after-block	81f14fa73c53	todo
+markdific#whole@12539	EditStaysInBlock	Forced	changed-before-block	81f14fa73c53	todo
+markdific#whole@12539	EditStaysInBlock	Normal	changed-before-block	81f14fa73c53	todo
+markdific#whole@8160	EditStaysInBlock	Forced	changed-before-block	81f14fa73c53	todo
+markdific#whole@8160	EditStaysInBlock	Normal	changed-before-block	81f14fa73c53	todo

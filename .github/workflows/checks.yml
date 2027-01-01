@@ -1,0 +1,101 @@
+name: Checks
+
+# Runs on every pull request. The long jobs (fuzzing, keystroke times, mutation
+# testing) are in fuzz.yml, bench.yml and mutation.yml and are started by hand.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    name: Desktop tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # The real text field is drawn off screen with Skia, which needs these to load.
+      - name: Install libraries for off-screen drawing
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgl1 fontconfig fonts-dejavu-core
+
+      - name: Install the Android platform the build compiles against
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0" > /dev/null
+
+      # The pinned test inputs. The key changes only when the lockfile does.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/hyphen-corpus
+          key: hyphen-corpus-${{ hashFiles('corpus/corpus.lock.json') }}
+
+      - name: Desktop tests
+        run: ./gradlew :hyphen:desktopTest --no-daemon
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-test-reports
+          path: |
+            hyphen/build/reports/hyphen
+            hyphen/build/reports/tests/desktopTest
+          if-no-files-found: ignore
+
+  android:
+    name: Android unit tests and sample
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install the Android platform the build compiles against
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0" > /dev/null
+
+      - name: Android unit tests and sample app
+        run: ./gradlew :hyphen:testAndroidHostTest :sample:android:assembleDebug --no-daemon
+
+  other-targets:
+    name: Web and desktop builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install the Android platform the build compiles against
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0" > /dev/null
+
+      - name: Compile for JS, Wasm and the desktop sample
+        run: >
+          ./gradlew
+          :hyphen:compileKotlinJs
+          :hyphen:compileKotlinWasmJs
+          :sample:desktop:compileKotlin
+          :sample:web:compileKotlinJs
+          :sample:web:compileKotlinWasmJs
+          --no-daemon

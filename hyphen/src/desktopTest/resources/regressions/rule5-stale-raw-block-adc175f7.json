@@ -1,0 +1,11 @@
+{
+  "id": "rule5-stale-raw-block-adc175f7",
+  "foundBy": "property survey, seed 20260101",
+  "rule": "RawBlocksCurrent",
+  "kind": "stale-raw-block",
+  "userReachable": "yes",
+  "source": "a||\n-|-",
+  "script": [
+    "style 0 7 OrderedList"
+  ]
+}

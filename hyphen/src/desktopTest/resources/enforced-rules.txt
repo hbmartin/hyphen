@@ -1,0 +1,7 @@
+# Rules the random tests (property tests and fuzzers) fail the build on.
+#
+# One rule name per line. A rule is listed once the last known fault class that breaks it
+# is fixed; until then random inputs keep finding the known faults, and those are tracked
+# as saved cases in regressions/ instead. See docs/testing.md.
+#
+# Nothing is listed yet: on unmodified library code every rule has a known fault.
