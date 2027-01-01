@@ -1,0 +1,11 @@
+{
+  "id": "rule1-edit-32d75b3d",
+  "foundBy": "property survey, seed 20260101",
+  "rule": "NoThrow",
+  "kind": "edit:MarkdownParsingException",
+  "userReachable": "yes",
+  "source": "*",
+  "script": [
+    "insert 1 \"[ ]\""
+  ]
+}

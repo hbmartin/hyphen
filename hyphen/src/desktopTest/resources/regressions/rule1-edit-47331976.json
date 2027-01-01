@@ -1,0 +1,12 @@
+{
+  "id": "rule1-edit-47331976",
+  "foundBy": "property survey, seed 20260101",
+  "rule": "NoThrow",
+  "kind": "edit:IllegalArgumentException",
+  "userReachable": "yes",
+  "source": "https://example.com/a_b\n---\n",
+  "script": [
+    "delete 0 27",
+    "style 0 0 H4"
+  ]
+}

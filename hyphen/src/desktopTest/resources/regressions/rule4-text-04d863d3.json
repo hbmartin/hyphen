@@ -1,0 +1,11 @@
+{
+  "id": "rule4-text-04d863d3",
+  "foundBy": "property survey, seed 20260101",
+  "rule": "MatchesFreshLoad",
+  "kind": "text",
+  "userReachable": "yes",
+  "source": "~~~\n~~",
+  "script": [
+    "style 6 6 H4"
+  ]
+}

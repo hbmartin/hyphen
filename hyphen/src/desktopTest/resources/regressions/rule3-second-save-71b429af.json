@@ -1,0 +1,12 @@
+{
+  "id": "rule3-second-save-71b429af",
+  "foundBy": "property survey, seed 20260101",
+  "rule": "SaveReopenSaveStable",
+  "kind": "second-save",
+  "userReachable": "yes",
+  "source": "\ufeff```",
+  "script": [
+    "codeblock 0 2",
+    "style 2 10 Highlight"
+  ]
+}

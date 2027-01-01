@@ -1,0 +1,11 @@
+{
+  "id": "rule6-changed-before-block-24e0f13e",
+  "foundBy": "property survey, seed 20260101",
+  "rule": "EditStaysInBlock",
+  "kind": "changed-before-block",
+  "userReachable": "yes",
+  "source": "\ud83d\ude00\n* \ud83d\ude00\n \u05e9\u05dc\u05d5\u05dd a\u00a0b www.example.com_ $x^2$ [https://example.com/a_b #tag 1.]()\n\n> [!CAUTION]\n> ~***\n***",
+  "script": [
+    "style 96 97 BulletList"
+  ]
+}

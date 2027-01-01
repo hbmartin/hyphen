@@ -20,11 +20,14 @@ class EditorFuzzTest {
 
     /** Any bytes, read as a UTF-8 file, then opened and saved with no edits. */
     @FuzzTest(maxDuration = "60s")
+    // Entries are written in libFuzzer's dictionary form: bytes outside printable ASCII
+    // as \\xNN, and a backslash doubled.
     @DictionaryEntries(
         value = [
-            "**", "__", "~~", "==", "```", "~~~", "- [ ] ", "-[ ]", "* [x] ", "1. ", "1) ", "> ", "# ", "\n\n", "\r\n",
-            "](", "[^1]", "[^1]: ", "<u>", "</u>", "<!--", "-->", "| a |\n|---|\n", "$$", "[[", "]]", "%%", "---\n",
-            "> [!NOTE]\n", "http://", "www.", "\\", "\u00A0", "\uFEFF", "&amp;", "<div>", "![", "    ",
+            "**", "__", "~~", "==", "```", "~~~", "- [ ] ", "-[ ]", "* [x] ", "1. ", "1) ", "> ", "# ",
+            "\\x0a\\x0a", "\\x0d\\x0a", "](", "[^1]", "[^1]: ", "<u>", "</u>", "<!--", "-->",
+            "| a |\\x0a|---|\\x0a", "$$", "[[", "]]", "%%", "---\\x0a", "> [!NOTE]\\x0a", "http://", "www.",
+            "\\\\", "\\xc2\\xa0", "\\xef\\xbb\\xbf", "&amp;", "<div>", "![", "    ",
         ],
     )
     fun openAnyFile(bytes: ByteArray) {
