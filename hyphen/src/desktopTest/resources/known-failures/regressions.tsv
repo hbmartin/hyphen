@@ -1,8 +1,5 @@
 # input	rule	mode	kind	hash	status	note
 # status is todo (a fault to fix) or accepted (looked at and agreed). See docs/testing.md.
-fault-03-bare-url-keeps-old-address	ExpectedSave	Normal	differs	4e660c005d62	todo
-fault-03-bare-url-keeps-old-address	MatchesFreshLoad	Forced	bare-url	4e660c005d62	todo
-fault-03-bare-url-keeps-old-address	MatchesFreshLoad	Normal	bare-url	4e660c005d62	todo
 fault-04-underscore-markers-rewritten	OpenSaveIdentical	Forced	differs	5883289be3c4	todo
 fault-04-underscore-markers-rewritten	OpenSaveIdentical	Normal	differs	5883289be3c4	todo
 fault-05-angle-link-broken	OpenSaveIdentical	Forced	differs	17c325253f0f	todo
@@ -44,10 +41,6 @@ rule3-second-save-ac6f7496	OpenSaveIdentical	Forced	differs	70f77ca1580d	todo
 rule3-second-save-ac6f7496	OpenSaveIdentical	Normal	differs	70f77ca1580d	todo
 rule3-second-save-ac6f7496	SaveReopenSaveStable	Forced	second-save	70f77ca1580d	todo
 rule3-second-save-ac6f7496	SaveReopenSaveStable	Normal	second-save	70f77ca1580d	todo
-rule4-bare-url-6c581623	MatchesFreshLoad	Forced	bare-url	41126ce8d787	todo
-rule4-bare-url-6c581623	MatchesFreshLoad	Normal	bare-url	41126ce8d787	todo
-rule4-bare-url-891c1d77	MatchesFreshLoad	Forced	bare-url	013a35b068c0	todo
-rule4-bare-url-891c1d77	MatchesFreshLoad	Normal	bare-url	013a35b068c0	todo
 rule4-styles-bb8f291a	MatchesFreshLoad	Forced	styles	0b7b5de44ddf	todo
 rule4-styles-bb8f291a	MatchesFreshLoad	Normal	styles	0b7b5de44ddf	todo
 rule4-styles-bb8f291a	OpenSaveIdentical	Forced	differs	0b7b5de44ddf	todo

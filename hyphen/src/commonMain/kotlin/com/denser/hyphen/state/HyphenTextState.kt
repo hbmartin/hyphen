@@ -633,6 +633,8 @@ class HyphenTextState(
             }
         }
 
+        safeSpans = dropEditedBareLinks(safeSpans, previousText, newText)
+
         if (!isPasting) {
             val editEndPrev = if (rawLengthDifference < 0) changeOrigin - rawLengthDifference else changeOrigin
             val fenceIdx = safeSpans.indexOfFirst { span ->
@@ -1800,6 +1802,46 @@ class HyphenTextState(
             }
         }
         return result ?: emptyList()
+    }
+
+    /**
+     * Removes each bare URL link that the change from [previousText] to [newText] touches.
+     *
+     * A bare URL is a link only because of its text, and its address is that text. Once the
+     * text is edited the stored address no longer describes it: kept, it would be saved as
+     * `[new text](old address)`. The re-read that follows makes a new link if the text is
+     * still a URL. A link written as `[text](address)` keeps its address.
+     */
+    private fun dropEditedBareLinks(
+        spans: List<MarkupStyleRange>,
+        previousText: CharSequence,
+        newText: CharSequence,
+    ): List<MarkupStyleRange> {
+        if (spans.none { it.style is MarkupStyle.Link }) return spans
+
+        // The part of the previous text that changed: what is left between the longest
+        // shared start and the longest shared end.
+        val shortest = minOf(previousText.length, newText.length)
+        var shared = 0
+        while (shared < shortest && previousText[shared] == newText[shared]) shared++
+        var sharedEnd = 0
+        while (sharedEnd < shortest - shared &&
+            previousText[previousText.length - 1 - sharedEnd] == newText[newText.length - 1 - sharedEnd]
+        ) {
+            sharedEnd++
+        }
+        val changedStart = shared
+        val changedEnd = previousText.length - sharedEnd
+
+        return spans.filterNot { span ->
+            val style = span.style
+            style is MarkupStyle.Link &&
+                span.start <= changedEnd &&
+                span.end >= changedStart &&
+                span.end <= previousText.length &&
+                MarkdownSerializer.isBareAutolinkUrl(style.url) &&
+                sliceEquals(previousText, span.start, span.end, style.url)
+        }
     }
 
     private fun charsEqual(a: CharSequence, b: CharSequence): Boolean {

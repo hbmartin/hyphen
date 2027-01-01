@@ -218,7 +218,8 @@ object MarkdownSerializer {
         return "`".repeat(maxRun + 1)
     }
 
-    private fun isBareAutolinkUrl(url: String): Boolean =
+    /** True for an address the serializer writes as a bare URL when the link text equals it. */
+    internal fun isBareAutolinkUrl(url: String): Boolean =
         (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) &&
             url.none { it.isWhitespace() }
 }
