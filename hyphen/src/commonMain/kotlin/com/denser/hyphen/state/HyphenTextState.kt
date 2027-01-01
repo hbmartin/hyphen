@@ -814,8 +814,21 @@ class HyphenTextState(
                 }
             }
         } else {
+            // The re-read found no Markdown in its range, so nothing in that range is a raw
+            // block any more. A raw block kept here would go on saving the text it held
+            // before this edit, in place of the text now on screen.
+            val rereadStart = parseRange?.first ?: 0
+            val rereadEnd = when {
+                parseRange == null -> newText.length
+                parseRange.isEmpty() -> parseRange.first
+                else -> parseRange.last + 1
+            }
             var shifted = SpanManager.shiftSpans(safeSpans, changeOrigin, rawLengthDifference)
-            shifted = shifted.filterNot { BlockStyleManager.isBlockStyle(it.style) }
+            shifted = shifted.filterNot { span ->
+                BlockStyleManager.isBlockStyle(span.style) ||
+                    (span.style is MarkupStyle.Passthrough &&
+                        (parseRange == null || (span.end > rereadStart && span.start < rereadEnd)))
+            }
 
             if (rawLengthDifference > 0) {
                 val insertEnd = changeOrigin + rawLengthDifference
