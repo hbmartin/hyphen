@@ -1,5 +1,6 @@
 package com.denser.hyphen.state
 
+import com.denser.hyphen.markdown.MarkdownSerializer
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.StyleSets
@@ -170,6 +171,35 @@ internal object SpanManager {
             spans
         }
         return shiftSpans(withoutDeleted, removeStart, insertedLength, push)
+    }
+
+    /**
+     * Gives every raw block the text it now covers in [text].
+     *
+     * A raw block is saved and drawn from a stored copy of its text. An operation that
+     * changes lines in place without re-reading them (indenting, for one) calls this with
+     * the text it has just produced, so no block keeps a copy of text that is gone.
+     */
+    fun refreshRawBlocks(spans: List<MarkupStyleRange>, text: CharSequence): List<MarkupStyleRange> {
+        var result: MutableList<MarkupStyleRange?>? = null
+        for (i in spans.indices) {
+            val span = spans[i]
+            val style = span.style as? MarkupStyle.Passthrough ?: continue
+            val start = span.start.coerceIn(0, text.length)
+            val end = span.end.coerceIn(start, text.length)
+            val current = start == span.start && end == span.end &&
+                MarkdownSerializer.matchesStoredRaw(text, start, end, style.rawMarkdown)
+            if (current) continue
+
+            val refreshed = if (start < end) {
+                MarkupStyleRange(MarkupStyle.Passthrough(text.substring(start, end)), start, end)
+            } else {
+                null
+            }
+            val list = result ?: spans.toMutableList<MarkupStyleRange?>().also { result = it }
+            list[i] = refreshed
+        }
+        return result?.filterNotNull() ?: spans
     }
 
     fun resolveChangeOrigin(cursorPosition: Int, lengthDifference: Int, textLength: Int): Int {

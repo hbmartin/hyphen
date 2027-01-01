@@ -492,11 +492,11 @@ class HyphenTextState(
         val scanEnd: Int
         if (kotlin.math.abs(rawLengthDifference) > 1) {
             val editStart = if (rawLengthDifference > 0) cursorPosition - rawLengthDifference else cursorPosition
-            scanStart = newText.lastIndexOf('\n', (editStart - 1).coerceAtLeast(0)).let { if (it == -1) 0 else it + 1 }
+            scanStart = BlockStyleManager.lineStartAt(newText, editStart)
             val editEnd = if (rawLengthDifference > 0) cursorPosition else cursorPosition - rawLengthDifference
             scanEnd = newText.indexOf('\n', editEnd.coerceAtMost(newText.length)).let { if (it == -1) newText.length else it }
         } else {
-            scanStart = newText.lastIndexOf('\n', (cursorPosition - 1).coerceAtLeast(0)).let { if (it == -1) 0 else it + 1 }
+            scanStart = BlockStyleManager.lineStartAt(newText, cursorPosition)
             scanEnd = newText.indexOf('\n', cursorPosition).let { if (it == -1) newText.length else it }
         }
 
@@ -882,8 +882,7 @@ class HyphenTextState(
 
                 val safeStart = span.start.coerceIn(0, bufferStr.length)
 
-                val lastNewline = bufferStr.lastIndexOf('\n', (safeStart - 1).coerceAtLeast(0))
-                val lineStart = if (lastNewline == -1) 0 else lastNewline + 1
+                val lineStart = BlockStyleManager.lineStartAt(bufferStr, safeStart)
 
                 if (deletedNewlines && safeStart > lineStart) {
                     return@mapNotNull null
@@ -1319,7 +1318,10 @@ class HyphenTextState(
     private fun reparseAfterCodeFenceToggle(baseSpans: List<MarkupStyleRange>, cursor: Int) {
         val currentText = text
         val result = MarkdownProcessor.process(currentText, cursor, triggerConfigs)
-        val nonBlockBase = baseSpans.filterNot { BlockStyleManager.isBlockStyle(it.style) }
+        // The whole text is re-read, so raw blocks come from the re-read alone.
+        val nonBlockBase = baseSpans.filterNot {
+            BlockStyleManager.isBlockStyle(it.style) || it.style is MarkupStyle.Passthrough
+        }
         if (result == null) {
             replaceSpans(SpanManager.consolidateSpans(nonBlockBase))
             return
@@ -1651,15 +1653,19 @@ class HyphenTextState(
     }
 
     private fun mergeBlockSpansFromMarkdown(baseSpans: List<MarkupStyleRange>, cursor: Int) {
+        val current = textFieldState.text
         val result = MarkdownProcessor.process(text, cursor)
-        val inlineSpans = baseSpans.filterNot { BlockStyleManager.isBlockStyle(it.style) }
-        replaceSpans(
-            if (result != null) {
-                SpanManager.consolidateSpans(SpanManager.mergeSpans(inlineSpans, result.newSpans))
-            } else {
-                SpanManager.consolidateSpans(inlineSpans)
-            }
-        )
+        // The whole text is re-read here, so the re-read decides what is a raw block. A raw
+        // block carried over from before would keep the text it held before the change.
+        val inlineSpans = baseSpans.filterNot {
+            BlockStyleManager.isBlockStyle(it.style) || it.style is MarkupStyle.Passthrough
+        }
+        val merged = if (result != null) {
+            SpanManager.consolidateSpans(SpanManager.mergeSpans(inlineSpans, result.newSpans))
+        } else {
+            SpanManager.consolidateSpans(inlineSpans)
+        }
+        replaceSpans(SpanManager.refreshRawBlocks(merged, current))
     }
 
     private fun applyInlineStyleInternal(style: MarkupStyle) {
@@ -1673,7 +1679,7 @@ class HyphenTextState(
             resolvedSelection()
         }
 
-        if (selStart == selEnd) {
+        if (selStart >= selEnd) {
             pendingOverrides = pendingOverrides + (style to !hasStyle(style))
 
             if (isHeading && pendingOverrides[style] == true) {

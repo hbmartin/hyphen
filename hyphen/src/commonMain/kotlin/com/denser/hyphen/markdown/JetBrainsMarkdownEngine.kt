@@ -542,8 +542,7 @@ internal object JetBrainsMarkdownEngine {
     }
 
     private fun handleBlockQuote(node: ASTNode, ctx: WalkContext) {
-        var lineStart = ctx.rawText.lastIndexOf('\n', (node.startOffset - 1).coerceAtLeast(0))
-            .let { if (it == -1) 0 else it + 1 }
+        var lineStart = BlockStyleManager.lineStartAt(ctx.rawText, node.startOffset)
         val blockEnd = node.endOffset
 
         var quoteActive = false

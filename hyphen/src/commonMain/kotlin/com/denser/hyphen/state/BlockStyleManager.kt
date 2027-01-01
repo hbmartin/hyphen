@@ -12,8 +12,13 @@ internal object BlockStyleManager {
 
     private fun isSpaceOrNbsp(c: Char): Boolean = c == ' ' || c == '\u00A0'
 
+    /**
+     * The start of the line that holds [index]. Offset 0 is always the start of the first
+     * line, also when the text begins with a line break.
+     */
     internal fun lineStartAt(text: CharSequence, index: Int): Int {
-        val prevNl = text.lastIndexOf('\n', (index - 1).coerceAtLeast(0))
+        if (index <= 0) return 0
+        val prevNl = text.lastIndexOf('\n', index - 1)
         return if (prevNl == -1) 0 else prevNl + 1
     }
 
@@ -466,7 +471,8 @@ internal object BlockStyleManager {
             }
         }
         if (modified) {
-            state.replaceSpans(currentSpans)
+            // Indenting changes lines in place, also inside a code block or a table.
+            state.replaceSpans(SpanManager.refreshRawBlocks(currentSpans, buffer.asCharSequence()))
         }
         return modified
     }

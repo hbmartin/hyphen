@@ -30,8 +30,6 @@ fault-13-caret-move-changes-file	MatchesFreshLoad	Forced	text	873fa718feda	todo
 fault-13-caret-move-changes-file	MatchesFreshLoad	Normal	text	873fa718feda	todo
 fault-13-caret-move-changes-file	OpenSaveIdentical	Forced	differs	873fa718feda	todo
 fault-13-caret-move-changes-file	OpenSaveIdentical	Normal	differs	873fa718feda	todo
-rule1-edit-47331976	NoThrow	Forced	edit:IllegalArgumentException	b37fc749222c	todo
-rule1-edit-47331976	NoThrow	Normal	edit:IllegalArgumentException	b37fc749222c	todo
 rule1-reopen-62cd4ef8	OpenSaveIdentical	Forced	differs	7ca4c99b50f5	todo
 rule1-reopen-62cd4ef8	OpenSaveIdentical	Normal	differs	7ca4c99b50f5	todo
 rule1-reopen-b0c221cb	OpenSaveIdentical	Forced	differs	1e6df8f6a932	todo
@@ -68,10 +66,6 @@ rule4-text-e459197f	OpenSaveIdentical	Forced	differs	80941673b996	todo
 rule4-text-e459197f	OpenSaveIdentical	Normal	differs	80941673b996	todo
 rule4-text-f216b64b	MatchesFreshLoad	Forced	text	211eb94b1b82	todo
 rule4-text-f216b64b	MatchesFreshLoad	Normal	text	211eb94b1b82	todo
-rule5-stale-raw-block-adc175f7	RawBlocksCurrent	Forced	stale-raw-block	80f0dcd94c94	todo
-rule5-stale-raw-block-adc175f7	RawBlocksCurrent	Normal	stale-raw-block	80f0dcd94c94	todo
-rule5-stale-raw-block-dea35114	RawBlocksCurrent	Forced	stale-raw-block	36dcf007a980	todo
-rule5-stale-raw-block-dea35114	RawBlocksCurrent	Normal	stale-raw-block	36dcf007a980	todo
 rule6-caret-move-8972d391	EditStaysInBlock	Forced	caret-move	b5b1acbcd6e1	todo
 rule6-caret-move-8972d391	EditStaysInBlock	Normal	caret-move	b5b1acbcd6e1	todo
 rule6-caret-move-8972d391	OpenSaveIdentical	Forced	differs	b5b1acbcd6e1	todo

@@ -6,6 +6,7 @@ import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.testing.Edit
 import com.denser.hyphen.testing.EditorDriver
 import com.denser.hyphen.testing.EditorRules
+import com.denser.hyphen.testing.StyleName
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -67,6 +68,61 @@ class RawBlockEditTest {
         val state = edited("```\ncode\n```\n", Edit.Insert(1, "x"))
         assertEquals("`x``\ncode\n```\n", state.toMarkdown())
         assertNull(EditorRules.staleRawBlock(state))
+    }
+
+    @Test
+    fun indentingALineInsideAFenceIsSaved() {
+        val state = edited("```\ncode\n```\n", Edit.Tab(5))
+        assertEquals("```\n  code\n```\n", state.toMarkdown())
+        assertEquals(listOf("```\n  code\n```"), rawBlocks(state))
+    }
+
+    @Test
+    fun outdentingAnIndentedFenceLeavesNoStaleCopy() {
+        val state = edited("  ```\n ", Edit.Backspace(1), Edit.Tab(0, shift = true))
+        assertNull(EditorRules.staleRawBlock(state))
+        assertEquals(state.text, state.toMarkdown())
+    }
+
+    @Test
+    fun turningTableLinesIntoAListIsSaved() {
+        val state = edited("a||\n-|-", Edit.ToggleStyle(0, 7, StyleName.OrderedList))
+        assertEquals("1. a||\n2. -|-", state.toMarkdown())
+        assertNull(EditorRules.staleRawBlock(state))
+    }
+
+    @Test
+    fun togglingACheckboxLineInsideAFenceIsSaved() {
+        val state = edited("```\n- [ ] a\n```\n", Edit.ToggleCheckbox(6))
+        assertEquals("```\n- [x] a\n```\n", state.toMarkdown())
+        assertEquals(listOf("```\n- [x] a\n```"), rawBlocks(state))
+    }
+
+    @Test
+    fun refreshKeepsCurrentBlocksAndRereadsStaleOnes() {
+        val text = "ab\n-x--\ncd\n---"
+        val current = MarkupStyleRange(MarkupStyle.Passthrough("---"), 11, 14)
+        val stale = MarkupStyleRange(MarkupStyle.Passthrough("---"), 3, 7)
+        val bold = MarkupStyleRange(MarkupStyle.Bold, 0, 2)
+
+        val untouched = listOf(bold, current)
+        assertTrue(SpanManager.refreshRawBlocks(untouched, text) === untouched, "nothing to do returns the same list")
+
+        assertEquals(
+            listOf(bold, MarkupStyleRange(MarkupStyle.Passthrough("-x--"), 3, 7), current),
+            SpanManager.refreshRawBlocks(listOf(bold, stale, current), text),
+        )
+    }
+
+    @Test
+    fun refreshClampsABlockThatRunsPastTheTextAndDropsAnEmptyOne() {
+        val text = "ab\n--"
+        val pastEnd = MarkupStyleRange(MarkupStyle.Passthrough("---"), 3, 6)
+        val beyond = MarkupStyleRange(MarkupStyle.Passthrough("---"), 9, 12)
+        assertEquals(
+            listOf(MarkupStyleRange(MarkupStyle.Passthrough("--"), 3, 5)),
+            SpanManager.refreshRawBlocks(listOf(pastEnd, beyond), text),
+        )
     }
 
     @Test
