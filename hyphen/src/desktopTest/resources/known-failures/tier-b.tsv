@@ -1706,12 +1706,6 @@ micromark-io#385	OpenSaveIdentical	Forced	same-meaning	0dce513d48ee	todo
 micromark-io#385	OpenSaveIdentical	Normal	same-meaning	0dce513d48ee	todo
 micromark-misc#3	OpenSaveIdentical	Forced	same-meaning	c7aab269c122	todo
 micromark-misc#3	OpenSaveIdentical	Normal	same-meaning	c7aab269c122	todo
-pathological#0	OpenSaveIdentical	Forced	different-meaning	cb06857640f2	todo
-pathological#0	OpenSaveIdentical	Normal	different-meaning	cb06857640f2	todo
-pathological#12	OpenSaveIdentical	Forced	different-meaning	6fdc5b425d48	todo
-pathological#12	OpenSaveIdentical	Normal	different-meaning	6fdc5b425d48	todo
-pathological#12	SaveReopenSaveStable	Forced	second-save	6fdc5b425d48	todo
-pathological#12	SaveReopenSaveStable	Normal	second-save	6fdc5b425d48	todo
 pathological#44	OpenSaveIdentical	Forced	different-meaning	f2cef67a4b7e	todo
 pathological#44	OpenSaveIdentical	Normal	different-meaning	f2cef67a4b7e	todo
 pathological#44	SaveReopenSaveStable	Forced	second-save	f2cef67a4b7e	todo

@@ -1,16 +1,5 @@
 # input	rule	mode	kind	hash	status	note
 # status is todo (a fault to fix) or accepted (looked at and agreed). See docs/testing.md.
-fault-01-checkbox-crash-on-open	NoThrow	Forced	open:MarkdownParsingException	915af7456b6c	todo
-fault-01-checkbox-crash-on-open	NoThrow	Normal	open:MarkdownParsingException	915af7456b6c	todo
-fault-01-checkbox-crash-while-typing	ExpectedSave	Normal	threw	e3b0c44298fc	todo
-fault-01-checkbox-crash-while-typing	NoThrow	Forced	edit:MarkdownParsingException	e3b0c44298fc	todo
-fault-01-checkbox-crash-while-typing	NoThrow	Normal	edit:MarkdownParsingException	e3b0c44298fc	todo
-fault-02-edit-lost-in-rule	ExpectedSave	Normal	differs	a9b6f87144e2	todo
-fault-02-edit-lost-in-rule	RawBlocksCurrent	Forced	stale-raw-block	a9b6f87144e2	todo
-fault-02-edit-lost-in-rule	RawBlocksCurrent	Normal	stale-raw-block	a9b6f87144e2	todo
-fault-02-edit-lost-in-table-header	ExpectedSave	Normal	differs	269187a70f6f	todo
-fault-02-edit-lost-in-table-header	RawBlocksCurrent	Forced	stale-raw-block	269187a70f6f	todo
-fault-02-edit-lost-in-table-header	RawBlocksCurrent	Normal	stale-raw-block	269187a70f6f	todo
 fault-03-bare-url-keeps-old-address	ExpectedSave	Normal	differs	4e660c005d62	todo
 fault-03-bare-url-keeps-old-address	MatchesFreshLoad	Forced	bare-url	4e660c005d62	todo
 fault-03-bare-url-keeps-old-address	MatchesFreshLoad	Normal	bare-url	4e660c005d62	todo
@@ -41,18 +30,12 @@ fault-13-caret-move-changes-file	MatchesFreshLoad	Forced	text	873fa718feda	todo
 fault-13-caret-move-changes-file	MatchesFreshLoad	Normal	text	873fa718feda	todo
 fault-13-caret-move-changes-file	OpenSaveIdentical	Forced	differs	873fa718feda	todo
 fault-13-caret-move-changes-file	OpenSaveIdentical	Normal	differs	873fa718feda	todo
-rule1-edit-32d75b3d	NoThrow	Forced	edit:MarkdownParsingException	587bae728805	todo
-rule1-edit-32d75b3d	NoThrow	Normal	edit:MarkdownParsingException	587bae728805	todo
-rule1-edit-37231a40	NoThrow	Forced	edit:MarkdownParsingException	e3b0c44298fc	todo
-rule1-edit-37231a40	NoThrow	Normal	edit:MarkdownParsingException	e3b0c44298fc	todo
 rule1-edit-47331976	NoThrow	Forced	edit:IllegalArgumentException	b37fc749222c	todo
 rule1-edit-47331976	NoThrow	Normal	edit:IllegalArgumentException	b37fc749222c	todo
-rule1-open-0828ff98	NoThrow	Forced	open:MarkdownParsingException	86961eb180be	todo
-rule1-open-0828ff98	NoThrow	Normal	open:MarkdownParsingException	86961eb180be	todo
-rule1-reopen-62cd4ef8	NoThrow	Forced	reopen:MarkdownParsingException	7ca4c99b50f5	todo
-rule1-reopen-62cd4ef8	NoThrow	Normal	reopen:MarkdownParsingException	7ca4c99b50f5	todo
-rule1-reopen-b0c221cb	NoThrow	Forced	reopen:MarkdownParsingException	1e6df8f6a932	todo
-rule1-reopen-b0c221cb	NoThrow	Normal	reopen:MarkdownParsingException	1e6df8f6a932	todo
+rule1-reopen-62cd4ef8	OpenSaveIdentical	Forced	differs	7ca4c99b50f5	todo
+rule1-reopen-62cd4ef8	OpenSaveIdentical	Normal	differs	7ca4c99b50f5	todo
+rule1-reopen-b0c221cb	OpenSaveIdentical	Forced	differs	1e6df8f6a932	todo
+rule1-reopen-b0c221cb	OpenSaveIdentical	Normal	differs	1e6df8f6a932	todo
 rule3-second-save-5e0cb63a	OpenSaveIdentical	Forced	differs	585174df2196	todo
 rule3-second-save-5e0cb63a	OpenSaveIdentical	Normal	differs	585174df2196	todo
 rule3-second-save-5e0cb63a	SaveReopenSaveStable	Forced	second-save	585174df2196	todo
@@ -67,8 +50,6 @@ rule4-bare-url-6c581623	MatchesFreshLoad	Forced	bare-url	41126ce8d787	todo
 rule4-bare-url-6c581623	MatchesFreshLoad	Normal	bare-url	41126ce8d787	todo
 rule4-bare-url-891c1d77	MatchesFreshLoad	Forced	bare-url	013a35b068c0	todo
 rule4-bare-url-891c1d77	MatchesFreshLoad	Normal	bare-url	013a35b068c0	todo
-rule4-styles-7126141f	MatchesFreshLoad	Forced	styles	17428b4f1f71	todo
-rule4-styles-7126141f	MatchesFreshLoad	Normal	styles	17428b4f1f71	todo
 rule4-styles-bb8f291a	MatchesFreshLoad	Forced	styles	0b7b5de44ddf	todo
 rule4-styles-bb8f291a	MatchesFreshLoad	Normal	styles	0b7b5de44ddf	todo
 rule4-styles-bb8f291a	OpenSaveIdentical	Forced	differs	0b7b5de44ddf	todo
