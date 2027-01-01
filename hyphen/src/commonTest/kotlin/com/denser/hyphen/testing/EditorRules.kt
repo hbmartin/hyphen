@@ -1,5 +1,6 @@
 package com.denser.hyphen.testing
 
+import com.denser.hyphen.markdown.MarkdownSerializer
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.state.HyphenTextState
@@ -201,7 +202,7 @@ object EditorRules {
     }
 
     fun capture(state: HyphenTextState, mode: SaveMode): EditorView =
-        EditorView(state.text, normalized(state.spans), exportFor(state, mode))
+        EditorView(state.text, normalized(state.spans, state.textFieldState.text), exportFor(state, mode))
 
     private fun checkState(
         state: HyphenTextState,
@@ -320,8 +321,17 @@ object EditorRules {
         }
     }
 
-    private fun normalized(spans: List<MarkupStyleRange>): List<MarkupStyleRange> =
-        spans.sortedWith(compareBy<MarkupStyleRange>({ it.start }, { it.end }, { it.style.toString() }))
+    /**
+     * Spans in one order, each with the markers it would really be saved with: an origin
+     * that no longer fits the text, or that says what the editor writes anyway, is left out.
+     */
+    private fun normalized(spans: List<MarkupStyleRange>, text: CharSequence): List<MarkupStyleRange> =
+        spans.map { MarkdownSerializer.withEffectiveOrigin(it, text) }
+            .sortedWith(
+                compareBy<MarkupStyleRange>(
+                    { it.start }, { it.end }, { it.style.toString() }, { it.origin?.open.orEmpty() }, { it.origin?.close.orEmpty() },
+                ),
+            )
 
     private fun withoutNbsp(text: String): String = text.replace('\u00A0', ' ')
 

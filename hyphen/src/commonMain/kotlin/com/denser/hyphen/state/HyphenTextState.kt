@@ -806,7 +806,7 @@ class HyphenTextState(
                 }
 
                 if (parsedMentionAtTrigger) {
-                    finalSpans = SpanManager.mergeSpans(cleanedBaseSpans, filteredNewSpans)
+                    finalSpans = SpanManager.mergeSpans(cleanedBaseSpans, filteredNewSpans, patchedText)
                 } else {
                     val triggerText = patchedText.substring(safeStart, safeEnd)
                     val triggerSpan = MarkupStyleRange(
@@ -822,11 +822,11 @@ class HyphenTextState(
                         startIndex = safeStart,
                         query = triggerText.removePrefix(trigger.config.trigger)
                     )
-                    finalSpans = SpanManager.mergeSpans(cleanedBaseSpans, filteredNewSpans + triggerSpan).distinct()
+                    finalSpans = SpanManager.mergeSpans(cleanedBaseSpans, filteredNewSpans + triggerSpan, patchedText).distinct()
                 }
             } ?: run {
                 val cleanedBaseSpans = inlineBaseSpans.filterNot { it.style is MarkupStyle.Mention && it.style.id.isEmpty() }
-                finalSpans = SpanManager.mergeSpans(cleanedBaseSpans, filteredNewSpans)
+                finalSpans = SpanManager.mergeSpans(cleanedBaseSpans, filteredNewSpans, patchedText)
             }
 
             if (activeTrigger != null) {
@@ -1382,7 +1382,9 @@ class HyphenTextState(
         } else {
             mappedBase
         }
-        replaceSpans(SpanManager.consolidateSpans(SpanManager.mergeSpans(filteredBase, result.newSpans)))
+        replaceSpans(
+            SpanManager.consolidateSpans(SpanManager.mergeSpans(filteredBase, result.newSpans, textFieldState.text)),
+        )
     }
 
     private fun replaceSpanInternal(
@@ -1655,7 +1657,10 @@ class HyphenTextState(
         return text.substring(start, end)
     }
 
-    /** Spans in one order, without unfinished mentions, with line-end spaces as plain spaces. */
+    /**
+     * Spans as a set, without unfinished mentions, with line-end spaces as plain spaces, and
+     * without the markers they were written with: those are not on screen.
+     */
     private fun comparableSpans(spans: List<MarkupStyleRange>): Set<MarkupStyleRange> =
         spans.mapNotNullTo(LinkedHashSet()) { span ->
             when (val style = span.style) {
@@ -1663,7 +1668,7 @@ class HyphenTextState(
                 is MarkupStyle.Passthrough ->
                     if (style.rawMarkdown.indexOf('\u00A0') == -1) span
                     else span.copy(style = MarkupStyle.Passthrough(style.rawMarkdown.replace('\u00A0', ' ')))
-                else -> span
+                else -> if (span.origin == null) span else span.copy(origin = null)
             }
         }
 
@@ -1767,7 +1772,7 @@ class HyphenTextState(
             BlockStyleManager.isBlockStyle(it.style) || it.style is MarkupStyle.Passthrough
         }
         val merged = if (result != null) {
-            SpanManager.consolidateSpans(SpanManager.mergeSpans(inlineSpans, result.newSpans))
+            SpanManager.consolidateSpans(SpanManager.mergeSpans(inlineSpans, result.newSpans, textFieldState.text))
         } else {
             SpanManager.consolidateSpans(inlineSpans)
         }
@@ -1939,9 +1944,16 @@ class HyphenTextState(
 
         return spans.filterNot { span ->
             val style = span.style
-            style is MarkupStyle.Link &&
-                span.start <= changedEnd &&
-                span.end >= changedStart &&
+            if (style !is MarkupStyle.Link) return@filterNot false
+            // Typing next to a bare URL can lengthen it, so a change that only touches it
+            // counts. An address written in angle brackets ends at its bracket: only a
+            // change inside it counts.
+            val touched = if (span.origin?.open == "<") {
+                changedStart < span.end && changedEnd > span.start
+            } else {
+                span.start <= changedEnd && span.end >= changedStart
+            }
+            touched &&
                 span.end <= previousText.length &&
                 MarkdownSerializer.isBareAutolinkUrl(style.url) &&
                 sliceEquals(previousText, span.start, span.end, style.url)

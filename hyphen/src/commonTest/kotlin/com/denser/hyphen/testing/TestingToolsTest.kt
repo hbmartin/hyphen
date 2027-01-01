@@ -83,8 +83,12 @@ class TestingToolsTest {
         val same = EditorRules.checkOpenSave("plain text\n")
         assertTrue(same.identical && same.stable && same.brokenRules().isEmpty())
 
-        val changed = EditorRules.checkOpenSave("__bold__\n")
-        assertEquals("**bold**\n", changed.saved)
+        // What a changed save and an unstable second save are reported as.
+        val changed = OpenSaveResult("__bold__\n", null, null, saved = "**bold**\n", resaved = "**bold**\n")
         assertEquals(listOf(Rule.OpenSaveIdentical), changed.brokenRules())
+        val unstable = OpenSaveResult("a\n", null, null, saved = "a\n", resaved = "b\n")
+        assertEquals(listOf(Rule.SaveReopenSaveStable), unstable.brokenRules())
+        val crashed = OpenSaveResult("a\n", IllegalStateException("x"), "open", null, null)
+        assertEquals(listOf(Rule.NoThrow), crashed.brokenRules())
     }
 }

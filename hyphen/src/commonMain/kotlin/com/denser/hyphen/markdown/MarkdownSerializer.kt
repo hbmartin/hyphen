@@ -2,26 +2,18 @@ package com.denser.hyphen.markdown
 
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
-import com.denser.hyphen.model.StyleSets
+import com.denser.hyphen.model.SpanOrigin
 
 object MarkdownSerializer {
-    private data class Insertion(
+    private class Insertion(
         val index: Int,
         val symbol: String,
         val isClosing: Boolean,
-        val priority: Int
+        val spanStart: Int,
+        val spanEnd: Int,
+        /** The span's place in the list. */
+        val order: Int,
     )
-
-    private fun getStylePriority(style: MarkupStyle): Int = when (style) {
-        is MarkupStyle.H1, is MarkupStyle.H2, is MarkupStyle.H3,
-        is MarkupStyle.H4, is MarkupStyle.H5, is MarkupStyle.H6 -> 10
-        is MarkupStyle.Bold -> 20
-        is MarkupStyle.Italic -> 30
-        is MarkupStyle.Strikethrough, is MarkupStyle.Underline, is MarkupStyle.Highlight -> 40
-        is MarkupStyle.Link, is MarkupStyle.Mention -> 50
-        is MarkupStyle.InlineCode -> 100
-        else -> 200
-    }
 
     fun serialize(text: String, spans: List<MarkupStyleRange>, start: Int, end: Int): String {
         if (start >= end) return ""
@@ -35,11 +27,7 @@ object MarkdownSerializer {
             val intersectEnd = minOf(safeEnd, span.end)
 
             if (intersectStart < intersectEnd) {
-                MarkupStyleRange(
-                    style = span.style,
-                    start = intersectStart - safeStart,
-                    end = intersectEnd - safeStart
-                )
+                span.copy(start = intersectStart - safeStart, end = intersectEnd - safeStart)
             } else null
         }
 
@@ -94,74 +82,14 @@ object MarkdownSerializer {
 
         val insertions = mutableListOf<Insertion>()
 
-        for (span in spans) {
+        for (order in spans.indices) {
+            val span = spans[order]
             val safeSpanStart = span.start.coerceIn(0, text.length)
             val safeSpanEnd = span.end.coerceIn(safeSpanStart, text.length)
-            val innerText = text.substring(safeSpanStart, safeSpanEnd)
-
-            var startSymbol: String? = null
-            var endSymbol: String? = null
-
-            when (val style = span.style) {
-                is MarkupStyle.Bold -> {
-                    startSymbol = "**"
-                    endSymbol = "**"
-                }
-                is MarkupStyle.Italic -> {
-                    startSymbol = "*"
-                    endSymbol = "*"
-                }
-                is MarkupStyle.Underline -> {
-                    startSymbol = "<u>"
-                    endSymbol = "</u>"
-                }
-                is MarkupStyle.Strikethrough -> {
-                    startSymbol = "~~"
-                    endSymbol = "~~"
-                }
-                is MarkupStyle.Highlight -> {
-                    startSymbol = "=="
-                    endSymbol = "=="
-                }
-                is MarkupStyle.InlineCode -> {
-                    val fence = inlineCodeFence(innerText)
-                    val needsPad = fence.length > 1 && (
-                        innerText.startsWith('`') ||
-                            innerText.endsWith('`') ||
-                            (innerText.startsWith(' ') && innerText.endsWith(' ') && innerText.any { it != ' ' })
-                    )
-                    startSymbol = if (needsPad) "$fence " else fence
-                    endSymbol = if (needsPad) " $fence" else fence
-                }
-                is MarkupStyle.H1 -> startSymbol = "# "
-                is MarkupStyle.H2 -> startSymbol = "## "
-                is MarkupStyle.H3 -> startSymbol = "### "
-                is MarkupStyle.H4 -> startSymbol = "#### "
-                is MarkupStyle.H5 -> startSymbol = "##### "
-                is MarkupStyle.H6 -> startSymbol = "###### "
-                is MarkupStyle.Link -> {
-                    if (innerText != style.url || !isBareAutolinkUrl(style.url)) {
-                        startSymbol = "["
-                        endSymbol = "](${style.url})"
-                    }
-                }
-                is MarkupStyle.Mention -> {
-                    startSymbol = "["
-                    endSymbol = if (style.id.any { it.isWhitespace() }) {
-                        "](<${style.scheme}:${style.id}>)"
-                    } else {
-                        "](${style.scheme}:${style.id})"
-                    }
-                }
-                else -> {}
-            }
-
-            if (startSymbol != null) {
-                val priority = getStylePriority(span.style)
-                insertions.add(Insertion(span.start, startSymbol, isClosing = false, priority))
-                if (!endSymbol.isNullOrEmpty()) {
-                    insertions.add(Insertion(span.end, endSymbol, isClosing = true, priority))
-                }
+            val markers = markersFor(span, text, safeSpanStart, safeSpanEnd) ?: continue
+            insertions.add(Insertion(span.start, markers.open, isClosing = false, span.start, span.end, order))
+            if (markers.close.isNotEmpty()) {
+                insertions.add(Insertion(span.end, markers.close, isClosing = true, span.start, span.end, order))
             }
         }
 
@@ -169,15 +97,20 @@ object MarkdownSerializer {
             return if (base is String) base else base.toString()
         }
 
+        // Markers that meet at one place are written so that styles nest: a style closes
+        // before another opens, the style that opened last closes first, and the style that
+        // reaches furthest opens first. Styles over exactly the same text keep the order of
+        // the list, which is the order they were nested in when the file was read.
         insertions.sortWith(Comparator { a, b ->
-            if (a.index != b.index) {
-                a.index.compareTo(b.index)
-            } else if (a.isClosing != b.isClosing) {
-                b.isClosing.compareTo(a.isClosing)
-            } else if (a.isClosing) {
-                b.priority.compareTo(a.priority)
-            } else {
-                a.priority.compareTo(b.priority)
+            when {
+                a.index != b.index -> a.index.compareTo(b.index)
+                a.isClosing != b.isClosing -> b.isClosing.compareTo(a.isClosing)
+                a.isClosing -> when {
+                    a.spanStart != b.spanStart -> b.spanStart.compareTo(a.spanStart)
+                    else -> b.order.compareTo(a.order)
+                }
+                a.spanEnd != b.spanEnd -> b.spanEnd.compareTo(a.spanEnd)
+                else -> a.order.compareTo(b.order)
             }
         })
 
@@ -204,11 +137,134 @@ object MarkdownSerializer {
         return out.toString()
     }
 
-    private fun inlineCodeFence(content: String): String {
+    /**
+     * The markers [span] is saved with: the ones it was written with in the file while they
+     * still fit the text, otherwise the editor's own. `null` for a style saved without
+     * markers (a list line, a raw block, a bare URL).
+     */
+    internal fun markersFor(span: MarkupStyleRange, text: CharSequence, start: Int = span.start, end: Int = span.end): SpanOrigin? {
+        val origin = span.origin
+        if (origin != null && originFits(span.style, origin, text, start, end)) return origin
+        return defaultMarkers(span.style, text, start, end)
+    }
+
+    /** [span] with its origin removed when saving would not use it or would write the same without it. */
+    internal fun withEffectiveOrigin(span: MarkupStyleRange, text: CharSequence): MarkupStyleRange {
+        val origin = span.origin ?: return span
+        val start = span.start.coerceIn(0, text.length)
+        val end = span.end.coerceIn(start, text.length)
+        val keeps = originFits(span.style, origin, text, start, end) &&
+            origin != defaultMarkers(span.style, text, start, end)
+        return if (keeps) span else span.copy(origin = null)
+    }
+
+    /** The markers the editor writes for [style] by itself. */
+    internal fun defaultMarkers(style: MarkupStyle, text: CharSequence, start: Int, end: Int): SpanOrigin? = when (style) {
+        is MarkupStyle.Bold -> BOLD
+        is MarkupStyle.Italic -> ITALIC
+        is MarkupStyle.Underline -> UNDERLINE
+        is MarkupStyle.Strikethrough -> STRIKETHROUGH
+        is MarkupStyle.Highlight -> HIGHLIGHT
+        is MarkupStyle.InlineCode -> {
+            val fence = inlineCodeFence(text, start, end)
+            val needsPad = start < end && fence.length > 1 && (
+                text[start] == '`' ||
+                    text[end - 1] == '`' ||
+                    (text[start] == ' ' && text[end - 1] == ' ' && !isAllSpaces(text, start, end))
+                )
+            if (needsPad) SpanOrigin("$fence ", " $fence") else SpanOrigin(fence, fence)
+        }
+        is MarkupStyle.H1 -> H1
+        is MarkupStyle.H2 -> H2
+        is MarkupStyle.H3 -> H3
+        is MarkupStyle.H4 -> H4
+        is MarkupStyle.H5 -> H5
+        is MarkupStyle.H6 -> H6
+        is MarkupStyle.Link ->
+            if (isBareAutolinkUrl(style.url) && regionEquals(text, start, end, style.url)) null
+            else SpanOrigin("[", "](${style.url})")
+        is MarkupStyle.Mention ->
+            if (style.id.any { it.isWhitespace() }) SpanOrigin("[", "](<${style.scheme}:${style.id}>)")
+            else SpanOrigin("[", "](${style.scheme}:${style.id})")
+        else -> null
+    }
+
+    /**
+     * Whether markers read from the file can still be written around the text between
+     * [start] and [end] and be read back as the same style over the same text.
+     */
+    private fun originFits(style: MarkupStyle, origin: SpanOrigin, text: CharSequence, start: Int, end: Int): Boolean {
+        if (start >= end) return false
+        return when (style) {
+            is MarkupStyle.InlineCode -> codeMarkersFit(origin, text, start, end)
+            // <address>: only while the text is still the address itself.
+            is MarkupStyle.Link -> origin.open != "<" || regionEquals(text, start, end, style.url)
+            else -> true
+        }
+    }
+
+    /**
+     * A code span's markers fit when the text holds no run of backticks as long as the
+     * markers', and when reading strips exactly the padding the markers carry: one space at
+     * each end is stripped when both ends have one and the text is not all spaces.
+     */
+    private fun codeMarkersFit(origin: SpanOrigin, text: CharSequence, start: Int, end: Int): Boolean {
+        val ticks = origin.open.takeWhile { it == '`' }.length
+        if (ticks == 0 || origin.close.takeLastWhile { it == '`' }.length != ticks) return false
+        val padOpen = origin.open.substring(ticks)
+        val padClose = origin.close.substring(0, origin.close.length - ticks)
+        if (padOpen.isNotEmpty() != padClose.isNotEmpty()) return false
+        if (padOpen.isNotEmpty() && (padOpen != " " || padClose != " ")) return false
+
+        var run = 0
+        for (i in start until end) {
+            if (text[i] == '`') {
+                run++
+            } else {
+                if (run == ticks) return false
+                run = 0
+            }
+        }
+        if (run == ticks) return false
+
+        val padded = padOpen.isNotEmpty()
+        val allSpaces = isAllSpaces(text, start, end)
+        return if (padded) {
+            !allSpaces
+        } else {
+            text[start] != '`' && text[end - 1] != '`' &&
+                !(text[start] == ' ' && text[end - 1] == ' ' && !allSpaces)
+        }
+    }
+
+    private fun isAllSpaces(text: CharSequence, start: Int, end: Int): Boolean {
+        for (i in start until end) if (text[i] != ' ') return false
+        return true
+    }
+
+    private fun regionEquals(text: CharSequence, start: Int, end: Int, other: String): Boolean {
+        if (end - start != other.length) return false
+        for (i in other.indices) if (text[start + i] != other[i]) return false
+        return true
+    }
+
+    private val BOLD = SpanOrigin("**", "**")
+    private val ITALIC = SpanOrigin("*", "*")
+    private val UNDERLINE = SpanOrigin("<u>", "</u>")
+    private val STRIKETHROUGH = SpanOrigin("~~", "~~")
+    private val HIGHLIGHT = SpanOrigin("==", "==")
+    private val H1 = SpanOrigin("# ", "")
+    private val H2 = SpanOrigin("## ", "")
+    private val H3 = SpanOrigin("### ", "")
+    private val H4 = SpanOrigin("#### ", "")
+    private val H5 = SpanOrigin("##### ", "")
+    private val H6 = SpanOrigin("###### ", "")
+
+    private fun inlineCodeFence(text: CharSequence, start: Int, end: Int): String {
         var maxRun = 0
         var currentRun = 0
-        for (ch in content) {
-            if (ch == '`') {
+        for (i in start until end) {
+            if (text[i] == '`') {
                 currentRun++
                 if (currentRun > maxRun) maxRun = currentRun
             } else {

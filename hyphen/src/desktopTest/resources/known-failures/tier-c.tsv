@@ -1,10 +1,2 @@
 # input	rule	mode	kind	hash	status	note
 # status is todo (a fault to fix) or accepted (looked at and agreed). See docs/testing.md.
-markdific#10	OpenSaveIdentical	Forced	same-meaning	075f22cadfc2	todo
-markdific#10	OpenSaveIdentical	Normal	same-meaning	075f22cadfc2	todo
-markdific#3	OpenSaveIdentical	Forced	same-meaning	628ba631dac8	todo
-markdific#3	OpenSaveIdentical	Normal	same-meaning	628ba631dac8	todo
-markdific#5	OpenSaveIdentical	Forced	different-meaning	6b73bd75373d	todo
-markdific#5	OpenSaveIdentical	Normal	different-meaning	6b73bd75373d	todo
-markdific#whole	OpenSaveIdentical	Forced	different-meaning	81f14fa73c53	todo
-markdific#whole	OpenSaveIdentical	Normal	different-meaning	81f14fa73c53	todo

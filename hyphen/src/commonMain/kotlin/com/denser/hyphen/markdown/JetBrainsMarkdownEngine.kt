@@ -2,6 +2,7 @@ package com.denser.hyphen.markdown
 
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
+import com.denser.hyphen.model.SpanOrigin
 import com.denser.hyphen.model.TriggerConfig
 import com.denser.hyphen.state.BlockStyleManager
 import org.intellij.markdown.IElementType
@@ -27,6 +28,11 @@ internal object JetBrainsMarkdownEngine {
         MarkdownElementTypes.SHORT_REFERENCE_LINK,
         MarkdownElementTypes.LINK_DEFINITION,
         MarkdownElementTypes.HTML_BLOCK,
+    )
+
+    /** Styles that can be written inside themselves. */
+    private val NESTABLE_STYLES: Set<MarkupStyle> = setOf(
+        MarkupStyle.Bold, MarkupStyle.Italic, MarkupStyle.Strikethrough, MarkupStyle.Highlight,
     )
 
     private val HEADING_STYLE_BY_TYPE = mapOf(
@@ -152,10 +158,21 @@ internal object JetBrainsMarkdownEngine {
 
         val cleanText = applyDeletions(rawText, mergedDeletions)
         val deletionMapper = MarkdownProcessor.DeletionMapper(mergedDeletions)
+        // A style written inside the same style (`*a *b* c*`) is kept as its own span, with
+        // its markers, so that it is saved as written. Spans arrive outermost first.
+        val reach = HashMap<MarkupStyle, Int>()
         val cleanSpans = rawSpans.mapNotNull { span ->
             val cleanStart = deletionMapper.map(span.start, cleanText.length)
             val cleanEnd = deletionMapper.map(span.end, cleanText.length)
-            if (cleanStart < cleanEnd) span.copy(start = cleanStart, end = cleanEnd) else null
+            if (cleanStart >= cleanEnd) return@mapNotNull null
+            val origin = span.origin ?: return@mapNotNull span.copy(start = cleanStart, end = cleanEnd)
+
+            val insideSameStyle = span.style in NESTABLE_STYLES && (reach[span.style] ?: -1) >= span.end
+            if (span.style in NESTABLE_STYLES) reach[span.style] = maxOf(reach[span.style] ?: -1, span.end)
+            // The editor's own markers need no record: a span without one is saved with them.
+            val isDefault = !insideSameStyle &&
+                origin == MarkdownSerializer.defaultMarkers(span.style, cleanText, cleanStart, cleanEnd)
+            span.copy(start = cleanStart, end = cleanEnd, origin = if (isDefault) null else origin)
         }
         val cleanCursor = deletionMapper.map(cursorPosition, cleanText.length)
 
@@ -179,6 +196,13 @@ internal object JetBrainsMarkdownEngine {
     ) {
         /** How many nodes deep the walk is. */
         var depth: Int = 0
+
+        /** Above zero while the text of a link is being walked. */
+        var insideLink: Int = 0
+
+        /** The markers around the text between [innerStart] and [innerEnd], as written. */
+        fun origin(outerStart: Int, innerStart: Int, innerEnd: Int, outerEnd: Int): SpanOrigin =
+            SpanOrigin(rawText.substring(outerStart, innerStart), rawText.substring(innerEnd, outerEnd))
 
         /** Set when the block being walked nests deeper than [MAX_NESTING]. */
         var tooDeep: Boolean = false
@@ -365,7 +389,7 @@ internal object JetBrainsMarkdownEngine {
         val innerEnd = end - markerLen
         addDeletion(ctx, start, innerStart)
         addDeletion(ctx, innerEnd, end)
-        ctx.rawSpans += MarkupStyleRange(style, innerStart, innerEnd)
+        ctx.rawSpans += MarkupStyleRange(style, innerStart, innerEnd, ctx.origin(start, innerStart, innerEnd, end))
         if (ctx.cursorPosition == end) ctx.closedStyles += style
         walkChildrenInRange(node, ctx, innerStart, innerEnd, inBlockQuote)
         return true
@@ -416,7 +440,9 @@ internal object JetBrainsMarkdownEngine {
 
         addDeletion(ctx, start, innerStart)
         addDeletion(ctx, innerEnd, end)
-        ctx.rawSpans += MarkupStyleRange(MarkupStyle.InlineCode, innerStart, innerEnd)
+        ctx.rawSpans += MarkupStyleRange(
+            MarkupStyle.InlineCode, innerStart, innerEnd, ctx.origin(start, innerStart, innerEnd, end),
+        )
         if (ctx.cursorPosition == end) ctx.closedStyles += MarkupStyle.InlineCode
     }
 
@@ -446,7 +472,9 @@ internal object JetBrainsMarkdownEngine {
         if (effectiveEnd < end) {
             addDeletion(ctx, effectiveEnd, end)
         }
-        ctx.rawSpans += MarkupStyleRange(headingStyle, contentStart, effectiveEnd)
+        ctx.rawSpans += MarkupStyleRange(
+            headingStyle, contentStart, effectiveEnd, ctx.origin(start, contentStart, effectiveEnd, end),
+        )
 
         val atxContent = node.children.firstOrNull { it.type == MarkdownTokenTypes.ATX_CONTENT }
         if (atxContent != null) {
@@ -508,9 +536,17 @@ internal object JetBrainsMarkdownEngine {
             if (ctx.cursorPosition == node.endOffset) ctx.closedStyles += mention
         } else {
             val linkStyle = MarkupStyle.Link(cleanDest)
-            ctx.rawSpans += MarkupStyleRange(linkStyle, innerStart, innerEnd)
+            ctx.rawSpans += MarkupStyleRange(
+                linkStyle, innerStart, innerEnd,
+                ctx.origin(linkText.startOffset, innerStart, innerEnd, node.endOffset),
+            )
             if (ctx.cursorPosition == node.endOffset) ctx.closedStyles += linkStyle
-            walkChildrenInRange(linkText, ctx, innerStart, innerEnd, inBlockQuote)
+            ctx.insideLink++
+            try {
+                walkChildrenInRange(linkText, ctx, innerStart, innerEnd, inBlockQuote)
+            } finally {
+                ctx.insideLink--
+            }
         }
     }
 
@@ -526,7 +562,7 @@ internal object JetBrainsMarkdownEngine {
         addDeletion(ctx, start, start + 1)
         addDeletion(ctx, end - 1, end)
         val style = MarkupStyle.Link(url)
-        ctx.rawSpans += MarkupStyleRange(style, start + 1, end - 1)
+        ctx.rawSpans += MarkupStyleRange(style, start + 1, end - 1, ctx.origin(start, start + 1, end - 1, end))
         if (ctx.cursorPosition == end) ctx.closedStyles += style
     }
 
@@ -534,6 +570,8 @@ internal object JetBrainsMarkdownEngine {
         val start = node.startOffset
         val end = node.endOffset
         ctx.excludedTriggerRanges += start until end
+        // An address inside a link's text is that link's text, not a second link.
+        if (ctx.insideLink > 0) return
         val url = ctx.rawText.substring(start, end)
         if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
             return

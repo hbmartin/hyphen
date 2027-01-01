@@ -1,4 +1,2 @@
 # input	rule	mode	kind	hash	status	note
 # status is todo (a fault to fix) or accepted (looked at and agreed). See docs/testing.md.
-gfm-afl-seed#1	OpenSaveIdentical	Forced	different-meaning	fb970581009c	todo
-gfm-afl-seed#1	OpenSaveIdentical	Normal	different-meaning	fb970581009c	todo

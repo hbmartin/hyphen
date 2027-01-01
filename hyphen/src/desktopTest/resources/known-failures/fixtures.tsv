@@ -16,15 +16,3 @@ escaped/nbsp-only-line	OpenSaveIdentical	Forced	different-meaning	acc6096eced1	t
 escaped/nbsp-only-line	OpenSaveIdentical	Normal	different-meaning	acc6096eced1	todo
 escaped/trailing-cr	OpenSaveIdentical	Forced	same-meaning	35e20536b35f	todo
 escaped/trailing-cr	OpenSaveIdentical	Normal	same-meaning	35e20536b35f	todo
-gfm/autolink-angle	OpenSaveIdentical	Forced	same-meaning	5842f724685b	todo
-gfm/autolink-angle	OpenSaveIdentical	Normal	same-meaning	5842f724685b	todo
-gfm/code-span	OpenSaveIdentical	Forced	same-meaning	a93e01c3ce16	todo
-gfm/code-span	OpenSaveIdentical	Normal	same-meaning	a93e01c3ce16	todo
-gfm/emphasis-underscore	OpenSaveIdentical	Forced	same-meaning	8ed34276f561	todo
-gfm/emphasis-underscore	OpenSaveIdentical	Normal	same-meaning	8ed34276f561	todo
-gfm/headings-atx-closed	OpenSaveIdentical	Forced	same-meaning	08414c3d1868	todo
-gfm/headings-atx-closed	OpenSaveIdentical	Normal	same-meaning	08414c3d1868	todo
-gfm/links-inline	MatchesFreshLoad	Forced	text	352d412e1269	todo
-gfm/links-inline	MatchesFreshLoad	Normal	text	352d412e1269	todo
-gfm/links-inline	OpenSaveIdentical	Forced	different-meaning	352d412e1269	todo
-gfm/links-inline	OpenSaveIdentical	Normal	different-meaning	352d412e1269	todo

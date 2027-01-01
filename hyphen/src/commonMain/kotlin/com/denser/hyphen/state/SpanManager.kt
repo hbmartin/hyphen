@@ -44,10 +44,16 @@ internal object SpanManager {
         }
     }
 
+    /**
+     * Adds the spans a re-read [found] to the [existing] ones, which are already in place
+     * for [text], the text that was re-read.
+     */
     fun mergeSpans(
         existing: List<MarkupStyleRange>,
-        markdown: List<MarkupStyleRange>
+        found: List<MarkupStyleRange>,
+        text: CharSequence? = null,
     ): List<MarkupStyleRange> {
+        val markdown = keepWrittenLinks(existing, found, text)
         val inlineMarkdownKeys = markdown
             .filter { !BlockStyleManager.isBlockStyle(it.style) }
             .map { Triple(it.style::class, it.start, it.end) }
@@ -72,42 +78,119 @@ internal object SpanManager {
         return keptExisting + markdown
     }
 
+    /**
+     * A re-read finds an address in the text and makes a bare link of it. Where a link the
+     * file wrote out already stands, that link wins: its address, its title and its
+     * brackets are not in the text, so the re-read cannot know them. Only a bare link gives
+     * way to the one found, which is how it follows its text.
+     */
+    private fun keepWrittenLinks(
+        existing: List<MarkupStyleRange>,
+        found: List<MarkupStyleRange>,
+        text: CharSequence?,
+    ): List<MarkupStyleRange> {
+        if (text == null || found.none { it.style is MarkupStyle.Link }) return found
+        val written = existing.filter { span ->
+            val style = span.style
+            style is MarkupStyle.Link && span.end <= text.length &&
+                (span.origin != null || !regionEquals(text, span.start, span.end, style.url))
+        }
+        if (written.isEmpty()) return found
+        return found.filterNot { span ->
+            span.style is MarkupStyle.Link && span.origin == null &&
+                written.any { it.start < span.end && span.start < it.end }
+        }
+    }
+
+    private fun regionEquals(text: CharSequence, start: Int, end: Int, other: String): Boolean {
+        if (start < 0 || end - start != other.length) return false
+        for (i in other.indices) if (text[start + i] != other[i]) return false
+        return true
+    }
+
+    /**
+     * Joins inline spans of one style that overlap or touch, and drops repeated links.
+     *
+     * The order of the list is kept: a joined span stands where its first part stood. Saving
+     * relies on that order for styles that cover exactly the same text, which it nests in
+     * list order. A span that is not joined with anything is kept as it is, with its origin.
+     * So is a span with an origin that lies inside another span of its own style: that is a
+     * style the file writes inside itself, like `*a *b* c*`.
+     */
     fun consolidateSpans(spans: List<MarkupStyleRange>): List<MarkupStyleRange> {
-        val consolidated = mutableListOf<MarkupStyleRange>()
-        consolidated.addAll(spans.filter { BlockStyleManager.isBlockStyle(it.style) })
+        val slots = arrayOfNulls<MarkupStyleRange>(spans.size)
+        var groups: LinkedHashMap<MarkupStyle, MutableList<Int>>? = null
+        var seenAtomic: HashSet<MarkupStyleRange>? = null
 
-        val inlineSpans = spans.filter { !BlockStyleManager.isBlockStyle(it.style) }
-
-        inlineSpans.groupBy { it.style }.forEach { (style, styleSpans) ->
-            val sorted = styleSpans.filter { it.start < it.end }.sortedBy { it.start }
-            if (sorted.isEmpty()) return@forEach
-
-            val isAtomic = style is MarkupStyle.Mention || style is MarkupStyle.Link || 
-                          style is MarkupStyle.CheckboxChecked || style is MarkupStyle.CheckboxUnchecked ||
-                          style is MarkupStyle.Passthrough
-            
-            if (isAtomic) {
-                consolidated.addAll(sorted.distinctBy { Triple(it.start, it.end, it.style) })
-                return@forEach
-            }
-
-            var currentStart = sorted[0].start
-            var currentEnd = sorted[0].end
-
-            for (i in 1 until sorted.size) {
-                val span = sorted[i]
-                if (span.start <= currentEnd) {
-                    currentEnd = maxOf(currentEnd, span.end)
-                } else {
-                    consolidated.add(MarkupStyleRange(style, currentStart, currentEnd))
-                    currentStart = span.start
-                    currentEnd = span.end
+        for (i in spans.indices) {
+            val span = spans[i]
+            val style = span.style
+            when {
+                BlockStyleManager.isBlockStyle(style) -> slots[i] = span
+                span.start >= span.end -> {}
+                isAtomic(style) -> {
+                    val seen = seenAtomic ?: HashSet<MarkupStyleRange>().also { seenAtomic = it }
+                    if (seen.add(span.copy(origin = null))) slots[i] = span
+                }
+                else -> {
+                    val map = groups ?: LinkedHashMap<MarkupStyle, MutableList<Int>>().also { groups = it }
+                    map.getOrPut(style) { mutableListOf() }.add(i)
                 }
             }
-            consolidated.add(MarkupStyleRange(style, currentStart, currentEnd))
         }
-        return consolidated
+
+        groups?.forEach { (style, indices) ->
+            if (indices.size == 1) {
+                slots[indices[0]] = spans[indices[0]]
+                return@forEach
+            }
+            val sorted = indices.sortedWith(
+                compareBy<Int>({ spans[it].start }, { -spans[it].end }, { it }),
+            )
+            var runStart = -1
+            var runEnd = -1
+            var runSlot = -1
+            var runWhole: MarkupStyleRange? = null
+
+            fun closeRun() {
+                if (runSlot == -1) return
+                val whole = runWhole
+                slots[runSlot] = if (whole != null && whole.start == runStart && whole.end == runEnd) {
+                    whole
+                } else {
+                    MarkupStyleRange(style, runStart, runEnd)
+                }
+            }
+
+            for (index in sorted) {
+                val span = spans[index]
+                when {
+                    runSlot == -1 || span.start > runEnd -> {
+                        closeRun()
+                        runStart = span.start
+                        runEnd = span.end
+                        runSlot = index
+                        runWhole = span
+                    }
+                    span.origin != null && span.end <= runEnd -> slots[index] = span
+                    else -> {
+                        runEnd = maxOf(runEnd, span.end)
+                        runSlot = minOf(runSlot, index)
+                    }
+                }
+            }
+            closeRun()
+        }
+
+        val result = ArrayList<MarkupStyleRange>(spans.size)
+        for (slot in slots) if (slot != null) result += slot
+        return result
     }
+
+    private fun isAtomic(style: MarkupStyle): Boolean =
+        style is MarkupStyle.Mention || style is MarkupStyle.Link ||
+            style is MarkupStyle.CheckboxChecked || style is MarkupStyle.CheckboxUnchecked ||
+            style is MarkupStyle.Passthrough
 
     fun toggleStyle(
         currentSpans: List<MarkupStyleRange>,
