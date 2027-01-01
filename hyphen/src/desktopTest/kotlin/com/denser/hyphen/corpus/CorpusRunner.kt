@@ -2,6 +2,7 @@ package com.denser.hyphen.corpus
 
 import com.denser.hyphen.oracle.HtmlOracle
 import com.denser.hyphen.testing.Edit
+import com.denser.hyphen.testing.EditScript
 import com.denser.hyphen.testing.EditorRules
 import com.denser.hyphen.testing.OpenSaveResult
 import com.denser.hyphen.testing.Rule
@@ -51,8 +52,16 @@ object CorpusRunner {
         return outcome.get() ?: Result.failure(TimedOut(timeoutMillis))
     }
 
-    /** Rules 1 to 3 on every case. */
-    fun openSave(suite: String, cases: List<CorpusCase>, mode: SaveMode): Pair<List<Finding>, SuiteSummary> {
+    /**
+     * Rules 1 to 3 on every case. When [differences] is given, each case that saves
+     * differently is written to it with its source and what was saved.
+     */
+    fun openSave(
+        suite: String,
+        cases: List<CorpusCase>,
+        mode: SaveMode,
+        differences: StringBuilder? = null,
+    ): Pair<List<Finding>, SuiteSummary> {
         val findings = mutableListOf<Finding>()
         var identical = 0
         var same = 0
@@ -79,6 +88,9 @@ object CorpusRunner {
                         null -> "different-meaning-oracle-failed".also { different++ }
                     }
                     findings += Finding(case.id, Rule.OpenSaveIdentical, mode, kind, case.hash)
+                    differences?.append(
+                        "${case.id} [$mode] $kind\n  source ${EditScript.quote(case.text)}\n  saved  ${EditScript.quote(saved)}\n",
+                    )
                 }
                 if (result.resaved != null && !result.stable) {
                     unstable++
@@ -135,6 +147,12 @@ object CorpusRunner {
     }
 
     /** Appends to `build/reports/hyphen/<name>`, the numbers a gate comment quotes. */
+    /** Like [report], for a file too long to print. */
+    fun reportQuietly(name: String, text: String) {
+        val dir = File(System.getProperty("hyphen.reports.dir") ?: "build/reports/hyphen").apply { mkdirs() }
+        File(dir, name).writeText(text)
+    }
+
     fun report(name: String, text: String) {
         val dir = File(System.getProperty("hyphen.reports.dir") ?: "build/reports/hyphen").apply { mkdirs() }
         File(dir, name).writeText(text)
