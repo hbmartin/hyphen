@@ -3,6 +3,7 @@ package com.denser.hyphen.markdown
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.model.SpanOrigin
+import com.denser.hyphen.model.StyleSets
 
 object MarkdownSerializer {
     private class Insertion(
@@ -13,6 +14,8 @@ object MarkdownSerializer {
         val spanEnd: Int,
         /** The span's place in the list. */
         val order: Int,
+        /** 0 for a heading, whose markers go outside all others; otherwise 1. */
+        val rank: Int,
     )
 
     fun serialize(text: String, spans: List<MarkupStyleRange>, start: Int, end: Int): String {
@@ -50,9 +53,29 @@ object MarkdownSerializer {
         Own,
     }
 
+    /** Where the markers of an inline style are written. */
+    internal enum class Placement {
+        /** Exactly where the style starts and ends. */
+        AsStyled,
+
+        /**
+         * Where they work: inside the spaces at the style's ends, after a list or quote
+         * marker, and closed and opened again where a style cannot run on (see [forEachPiece]).
+         */
+        WhereTheyWork,
+
+        /** Like [WhereTheyWork], and closed and opened again at every line end. */
+        EveryLine,
+    }
+
     fun serialize(text: String, spans: List<MarkupStyleRange>): String = serialize(text, spans, Markers.Checked)
 
-    internal fun serialize(text: String, spans: List<MarkupStyleRange>, choice: Markers): String {
+    internal fun serialize(
+        text: String,
+        spans: List<MarkupStyleRange>,
+        choice: Markers,
+        placement: Placement = Placement.WhereTheyWork,
+    ): String {
         val passthroughSpans = spans
             .filter { it.style is MarkupStyle.Passthrough }
             .sortedBy { it.start }
@@ -83,15 +106,31 @@ object MarkdownSerializer {
         }
 
         val insertions = mutableListOf<Insertion>()
+        var lines: LineStyles? = null
 
         for (order in spans.indices) {
             val span = spans[order]
             val safeSpanStart = span.start.coerceIn(0, text.length)
             val safeSpanEnd = span.end.coerceIn(safeSpanStart, text.length)
-            val markers = markersFor(span, text, safeSpanStart, safeSpanEnd, choice) ?: continue
-            insertions.add(Insertion(span.start, markers.open, isClosing = false, span.start, span.end, order))
-            if (markers.close.isNotEmpty()) {
-                insertions.add(Insertion(span.end, markers.close, isClosing = true, span.start, span.end, order))
+            val rank = if (span.style in StyleSets.allHeadings) 0 else 1
+            if (placement == Placement.AsStyled || !needsPieces(span.style, text, safeSpanStart, safeSpanEnd)) {
+                val markers = markersFor(span, text, safeSpanStart, safeSpanEnd, choice) ?: continue
+                insertions.add(Insertion(span.start, markers.open, isClosing = false, span.start, span.end, order, rank))
+                if (markers.close.isNotEmpty()) {
+                    insertions.add(Insertion(span.end, markers.close, isClosing = true, span.start, span.end, order, rank))
+                }
+                continue
+            }
+            val lineStyles = lines ?: LineStyles(spans).also { lines = it }
+            val everyLine = placement == Placement.EveryLine
+            forEachPiece(span.style, text, safeSpanStart, safeSpanEnd, everyLine, lineStyles) { pieceStart, pieceEnd ->
+                val markers = markersFor(span, text, pieceStart, pieceEnd, choice)
+                if (markers != null) {
+                    insertions.add(Insertion(pieceStart, markers.open, isClosing = false, pieceStart, pieceEnd, order, rank))
+                    if (markers.close.isNotEmpty()) {
+                        insertions.add(Insertion(pieceEnd, markers.close, isClosing = true, pieceStart, pieceEnd, order, rank))
+                    }
+                }
             }
         }
 
@@ -102,15 +141,18 @@ object MarkdownSerializer {
         // Markers that meet at one place are written so that styles nest: a style closes
         // before another opens, the style that opened last closes first, and the style that
         // reaches furthest opens first. Styles over exactly the same text keep the order of
-        // the list, which is the order they were nested in when the file was read.
+        // the list, which is the order they were nested in when the file was read. A
+        // heading's markers are always the outermost: they belong to the line.
         insertions.sortWith(Comparator { a, b ->
             when {
                 a.index != b.index -> a.index.compareTo(b.index)
                 a.isClosing != b.isClosing -> b.isClosing.compareTo(a.isClosing)
                 a.isClosing -> when {
+                    a.rank != b.rank -> b.rank.compareTo(a.rank)
                     a.spanStart != b.spanStart -> b.spanStart.compareTo(a.spanStart)
                     else -> b.order.compareTo(a.order)
                 }
+                a.rank != b.rank -> a.rank.compareTo(b.rank)
                 a.spanEnd != b.spanEnd -> b.spanEnd.compareTo(a.spanEnd)
                 else -> a.order.compareTo(b.order)
             }
@@ -137,6 +179,220 @@ object MarkdownSerializer {
         }
 
         return out.toString()
+    }
+
+    // ---- where markers go ----------------------------------------------------------
+
+    /**
+     * Styles whose markers cannot stay where the style starts and ends in every case: they
+     * do not work across a paragraph break or a list item, and some not next to a space.
+     */
+    private fun isCutIntoPieces(style: MarkupStyle): Boolean =
+        style in StyleSets.nestable || style is MarkupStyle.Underline || style is MarkupStyle.InlineCode ||
+            (style is MarkupStyle.Link)
+
+    /** Styles whose markers must touch the text: `**bold **` is not read as bold. */
+    private fun mustTouchText(style: MarkupStyle): Boolean = style in StyleSets.nestable
+
+    /** True when the markers of [style] may have to go elsewhere than at [start] and [end]. */
+    private fun needsPieces(style: MarkupStyle, text: CharSequence, start: Int, end: Int): Boolean {
+        if (start >= end || !isCutIntoPieces(style)) return false
+        if (mustTouchText(style) && (text[start].isWhitespace() || text[end - 1].isWhitespace())) return true
+        // A style that starts at the start of a line may start on the line's list marker.
+        if (start == 0 || text[start - 1] == '\n') return true
+        for (i in start until end) if (text[i] == '\n') return true
+        return false
+    }
+
+    /**
+     * Calls [use] with each stretch of the text between [start] and [end] that gets its own
+     * pair of markers when a span of [style] covers it.
+     *
+     * The style is cut at a line end where markers cannot run on: before and after an empty
+     * line, before a line that is a list item or a quote, and before and after a heading.
+     * With [everyLine] it is cut at every line end. A stretch that starts on a line's list
+     * or quote marker starts after it, and for a style whose markers must touch the text,
+     * spaces at either end are left outside. A stretch with nothing left is not reported.
+     */
+    private inline fun forEachPiece(
+        style: MarkupStyle,
+        text: CharSequence,
+        start: Int,
+        end: Int,
+        everyLine: Boolean,
+        lines: LineStyles,
+        use: (pieceStart: Int, pieceEnd: Int) -> Unit,
+    ) {
+        val touches = mustTouchText(style)
+        var pieceStart = start
+        var i = start
+        while (pieceStart < end) {
+            var cut = -1
+            while (i < end) {
+                if (text[i] == '\n' && (everyLine || lines.cutsAt(text, i))) {
+                    cut = i
+                    break
+                }
+                i++
+            }
+            var from = pieceStart
+            var to = if (cut == -1) end else cut
+            val lineStart = lineStartOf(text, from)
+            if (lines.isBlockLine(lineStart)) {
+                val content = contentStartOfLine(text, lineStart)
+                if (from < content) from = minOf(content, to)
+            }
+            if (touches) {
+                while (from < to && text[from].isWhitespace()) from++
+                while (to > from && text[to - 1].isWhitespace()) to--
+            }
+            if (from < to) use(from, to)
+            if (cut == -1) break
+            i = cut + 1
+            pieceStart = i
+        }
+    }
+
+    /**
+     * The spans as saving places their markers: each inline style as the stretches that
+     * get a pair of markers of their own, with every line end cutting a style. Two lists of
+     * spans that are equal this way look the same on screen; they can differ only in
+     * whether a style also covers a line end, the spaces at its ends, or a list marker.
+     */
+    internal fun asSaved(spans: List<MarkupStyleRange>, text: CharSequence): List<MarkupStyleRange> {
+        var lines: LineStyles? = null
+        var result: ArrayList<MarkupStyleRange>? = null
+        for (index in spans.indices) {
+            val span = spans[index]
+            val start = span.start.coerceIn(0, text.length)
+            val end = span.end.coerceIn(start, text.length)
+            if (!needsPieces(span.style, text, start, end)) {
+                result?.add(span)
+                continue
+            }
+            val out = result ?: ArrayList<MarkupStyleRange>(spans.size + 4).also {
+                for (earlier in 0 until index) it.add(spans[earlier])
+                result = it
+            }
+            val lineStyles = lines ?: LineStyles(spans).also { lines = it }
+            forEachPiece(span.style, text, start, end, everyLine = true, lineStyles) { pieceStart, pieceEnd ->
+                out.add(if (pieceStart == span.start && pieceEnd == span.end) span else span.copy(start = pieceStart, end = pieceEnd))
+            }
+        }
+        return result ?: spans
+    }
+
+    /** Which lines are list items or quotes, and which are headings, from the spans that say so. */
+    internal class LineStyles(spans: List<MarkupStyleRange>) {
+        private val blockStarts: IntArray
+        private val blockReach: IntArray
+        private val headingStarts: IntArray
+        private val headingReach: IntArray
+
+        init {
+            val blocks = spans.filter { it.style in StyleSets.allBlock }.sortedBy { it.start }
+            blockStarts = IntArray(blocks.size) { blocks[it].start }
+            blockReach = reach(blocks)
+            val headings = spans.filter { it.style in StyleSets.allHeadings }.sortedBy { it.start }
+            headingStarts = IntArray(headings.size) { headings[it].start }
+            headingReach = reach(headings)
+        }
+
+        private fun reach(sorted: List<MarkupStyleRange>): IntArray {
+            var furthest = -1
+            return IntArray(sorted.size) {
+                if (sorted[it].end > furthest) furthest = sorted[it].end
+                furthest
+            }
+        }
+
+        private fun covers(starts: IntArray, reach: IntArray, offset: Int): Boolean {
+            var low = 0
+            var high = starts.size - 1
+            var found = -1
+            while (low <= high) {
+                val mid = (low + high) ushr 1
+                if (starts[mid] <= offset) {
+                    found = mid
+                    low = mid + 1
+                } else {
+                    high = mid - 1
+                }
+            }
+            return found != -1 && reach[found] > offset
+        }
+
+        /** True when the line starting at [lineStart] is a list item, a checkbox item or a quote. */
+        fun isBlockLine(lineStart: Int): Boolean = covers(blockStarts, blockReach, lineStart)
+
+        private fun isHeadingLine(text: CharSequence, lineStart: Int): Boolean {
+            if (headingStarts.isEmpty()) return false
+            val lineEnd = lineEndOf(text, lineStart)
+            // A heading covers its line; an empty line cannot be one.
+            return lineStart < lineEnd && covers(headingStarts, headingReach, lineStart)
+        }
+
+        /** True when a style cannot run on across the line end at [newline]. */
+        fun cutsAt(text: CharSequence, newline: Int): Boolean {
+            val lineStart = lineStartOf(text, newline)
+            val nextStart = newline + 1
+            if (isBlank(text, lineStart, newline)) return true
+            if (isBlank(text, nextStart, lineEndOf(text, nextStart))) return true
+            if (isBlockLine(nextStart)) return true
+            return isHeadingLine(text, lineStart) || isHeadingLine(text, nextStart)
+        }
+    }
+
+    private fun isBlank(text: CharSequence, start: Int, end: Int): Boolean {
+        for (i in start until end) if (!text[i].isWhitespace()) return false
+        return true
+    }
+
+    private fun lineStartOf(text: CharSequence, offset: Int): Int {
+        var i = offset
+        while (i > 0 && text[i - 1] != '\n') i--
+        return i
+    }
+
+    private fun lineEndOf(text: CharSequence, offset: Int): Int {
+        var i = offset
+        while (i < text.length && text[i] != '\n') i++
+        return i
+    }
+
+    /**
+     * Where the text of a list item or quote line starts: after its indent, its quote
+     * markers, its list marker and its checkbox.
+     */
+    internal fun contentStartOfLine(text: CharSequence, lineStart: Int): Int {
+        val lineEnd = lineEndOf(text, lineStart)
+        var i = lineStart
+        fun skipSpaces() {
+            while (i < lineEnd && (text[i] == ' ' || text[i] == '\t')) i++
+        }
+        skipSpaces()
+        while (i < lineEnd && text[i] == '>') {
+            i++
+            skipSpaces()
+        }
+        if (i + 1 < lineEnd && (text[i] == '-' || text[i] == '*' || text[i] == '+') && (text[i + 1] == ' ' || text[i + 1] == '\t')) {
+            i += 2
+        } else {
+            var digits = i
+            while (digits < lineEnd && text[digits] in '0'..'9') digits++
+            if (digits > i && digits + 1 < lineEnd && (text[digits] == '.' || text[digits] == ')') &&
+                (text[digits + 1] == ' ' || text[digits + 1] == '\t')
+            ) {
+                i = digits + 2
+            }
+        }
+        if (i + 3 < lineEnd && text[i] == '[' && text[i + 2] == ']' &&
+            (text[i + 1] == ' ' || text[i + 1] == 'x' || text[i + 1] == 'X') &&
+            (text[i + 3] == ' ' || text[i + 3] == '\t')
+        ) {
+            i += 4
+        }
+        return i
     }
 
     /**

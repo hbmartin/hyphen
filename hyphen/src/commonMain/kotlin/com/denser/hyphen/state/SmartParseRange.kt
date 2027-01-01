@@ -146,17 +146,29 @@ internal object SmartParseRange {
         return next.isLetter() || next == '/' || next == '!' || next == '?'
     }
 
+    /**
+     * Takes inline styles off the text of code spans and raw blocks that a re-read found
+     * ([suppressors]): a style cannot start or end inside one.
+     *
+     * A style that reaches around the whole of a raw piece inside a line stays as it is:
+     * `_[x]_` is what a file says, reading the file gives exactly that, and the raw piece
+     * is found again by every re-read of its line. A raw block of several lines is a block
+     * of its own, which no inline style runs across. A code span found by a re-read has
+     * just been typed, and typing one around styled text takes the style off it.
+     */
     fun suppressInlineStylesInRanges(
         spans: List<MarkupStyleRange>,
         suppressors: List<MarkupStyleRange>,
     ): List<MarkupStyleRange> {
         var result = spans
         for (suppressor in suppressors) {
+            val insideALine = (suppressor.style as? MarkupStyle.Passthrough)?.rawMarkdown?.contains('\n') == false
             result = result.flatMap { span ->
                 val isSuppressible = span.style in StyleSets.allInline &&
                     span.style !in StyleSets.allHeadings &&
                     span.style !is MarkupStyle.InlineCode
-                if (!isSuppressible) {
+                val reachesAround = insideALine && span.start <= suppressor.start && span.end >= suppressor.end
+                if (!isSuppressible || reachesAround) {
                     listOf(span)
                 } else {
                     SpanManager.subtractRange(span, suppressor.start, suppressor.end)

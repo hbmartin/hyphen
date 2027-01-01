@@ -1692,20 +1692,52 @@ class HyphenTextState(
      * Writes one edited block as Markdown, and reads the result back to see that it is the
      * block: the same text with the same styles.
      *
-     * The markers the file used are tried first, exactly as they were read. Where those do
-     * not read back as the block (its text has changed around them), the markers are
-     * checked against the text one by one, and last the editor's own are used.
+     * The first of these that reads back as the block is what is written:
+     *
+     * 1. the markers the file used, exactly where each style starts and ends;
+     * 2. the same with each file marker checked against the text it is now around;
+     * 3. the markers placed where Markdown lets them work: inside the spaces at a style's
+     *    ends, and closed and opened again around a paragraph break, a list item or a
+     *    heading;
+     * 4. the same with the editor's own markers;
+     * 5. the same with every style closed at each line end.
+     *
+     * When none reads back as the block, the third is written, and [checkSave] reports
+     * what will differ.
      */
     private fun writeRun(text: String, spans: List<MarkupStyleRange>): String {
-        val checked = MarkdownSerializer.serialize(text, spans, MarkdownSerializer.Markers.Checked)
-        if (spans.none { it.origin != null }) return checked
+        val serializer = MarkdownSerializer
+        val placed = serializer.serialize(text, spans, MarkdownSerializer.Markers.Checked)
+        if (spans.isEmpty()) return placed
 
-        val asWritten = MarkdownSerializer.serialize(text, spans, MarkdownSerializer.Markers.AsWritten)
-        if (readsBackAs(asWritten, text, spans)) return asWritten
-        if (checked != asWritten && readsBackAs(checked, text, spans)) return checked
-        val own = MarkdownSerializer.serialize(text, spans, MarkdownSerializer.Markers.Own)
-        if (own != checked && readsBackAs(own, text, spans)) return own
-        return checked
+        val tried = ArrayList<String>(5)
+        fun accepts(candidate: String): Boolean {
+            if (candidate in tried) return false
+            tried.add(candidate)
+            return readsBackAs(candidate, text, spans)
+        }
+
+        val hasFileMarkers = spans.any { it.origin != null }
+        if (hasFileMarkers) {
+            val asWritten = serializer.serialize(
+                text, spans, MarkdownSerializer.Markers.AsWritten, MarkdownSerializer.Placement.AsStyled,
+            )
+            if (accepts(asWritten)) return asWritten
+        }
+        val asStyled = serializer.serialize(
+            text, spans, MarkdownSerializer.Markers.Checked, MarkdownSerializer.Placement.AsStyled,
+        )
+        if (accepts(asStyled)) return asStyled
+        if (accepts(placed)) return placed
+        if (hasFileMarkers) {
+            val own = serializer.serialize(text, spans, MarkdownSerializer.Markers.Own)
+            if (accepts(own)) return own
+        }
+        val everyLine = serializer.serialize(
+            text, spans, MarkdownSerializer.Markers.Checked, MarkdownSerializer.Placement.EveryLine,
+        )
+        if (accepts(everyLine)) return everyLine
+        return placed
     }
 
     /** True when reading [markdown] gives [text] with [spans]. */
@@ -1719,7 +1751,7 @@ class HyphenTextState(
         }
         if ((result?.cleanText ?: markdown) != text) return false
         val read = if (result == null) emptyList() else SpanManager.consolidateSpans(result.newSpans)
-        return comparableSpans(read) == comparableSpans(spans)
+        return comparableSpans(read, text) == comparableSpans(spans, text)
     }
 
     /**
@@ -1755,8 +1787,8 @@ class HyphenTextState(
             )
         }
 
-        val mine = comparableSpans(spans)
-        val theirs = comparableSpans(reopened.spans)
+        val mine = comparableSpans(spans, shown)
+        val theirs = comparableSpans(reopened.spans, read)
         if (mine != theirs) {
             return SaveCheck.StylesDiffer(
                 onlyInEditor = mine.filterNot { it in theirs },
@@ -1774,10 +1806,12 @@ class HyphenTextState(
 
     /**
      * Spans as a set, without unfinished mentions and without the markers they were written
-     * with: those are not on screen.
+     * with: those are not on screen. Inline styles are compared as saving places their
+     * markers ([MarkdownSerializer.asSaved]), so a style does not differ from itself by
+     * also covering a line end, a space at its edge or a list marker.
      */
-    private fun comparableSpans(spans: List<MarkupStyleRange>): Set<MarkupStyleRange> =
-        spans.mapNotNullTo(LinkedHashSet()) { span ->
+    private fun comparableSpans(spans: List<MarkupStyleRange>, text: CharSequence): Set<MarkupStyleRange> =
+        MarkdownSerializer.asSaved(spans, text).mapNotNullTo(LinkedHashSet()) { span ->
             when (val style = span.style) {
                 is MarkupStyle.Mention -> if (style.id.isEmpty()) null else span
                 else -> if (span.origin == null) span else span.copy(origin = null)
@@ -1919,7 +1953,9 @@ class HyphenTextState(
             return
         }
 
+        val adding = _spans.none { it.style == style && it.start <= selStart && it.end >= selEnd }
         var newSpans = SpanManager.toggleStyle(_spans, style, selStart, selEnd)
+        if (adding) newSpans = keepOutOfRawBlocks(newSpans, style, selStart, selEnd)
 
         val hasHeadingSpan = _spans.any { it.style == style && it.start <= selStart && it.end >= selEnd }
         if (isHeading && !hasHeadingSpan) {
@@ -1957,6 +1993,45 @@ class HyphenTextState(
         if (isHeading) {
             pendingOverrides = pendingOverrides.filterKeys { it !in StyleSets.allHeadings }
         }
+    }
+
+    /**
+     * Takes [style], just applied between [start] and [end], off the raw blocks there. A
+     * raw block is text shown as the file has it: markers written into it would be more of
+     * that text, or would end the block, and either way not a style.
+     *
+     * A heading is left off any line that lies wholly inside a raw block; any other style
+     * is left off the raw text itself.
+     */
+    private fun keepOutOfRawBlocks(
+        spans: List<MarkupStyleRange>,
+        style: MarkupStyle,
+        start: Int,
+        end: Int,
+    ): List<MarkupStyleRange> {
+        val raw = spans.filter { it.style is MarkupStyle.Passthrough && it.start < end && it.end > start }
+        if (raw.isEmpty()) return spans
+        val current = textFieldState.text
+        var result = spans
+        for (block in raw) {
+            val from: Int
+            val to: Int
+            if (style in StyleSets.allHeadings) {
+                // The lines that lie wholly inside the block, if any.
+                val firstLine = BlockStyleManager.lineStartAt(current, block.start)
+                from = if (firstLine == block.start) firstLine else BlockStyleManager.lineEndAt(current, block.start) + 1
+                val lastLineEnd = BlockStyleManager.lineEndAt(current, block.end)
+                to = if (lastLineEnd == block.end) lastLineEnd else BlockStyleManager.lineStartAt(current, block.end) - 1
+            } else {
+                from = maxOf(block.start, start)
+                to = minOf(block.end, end)
+            }
+            if (from >= to) continue
+            result = result.flatMap { span ->
+                if (span.style == style) SpanManager.subtractRange(span, from, to) else listOf(span)
+            }
+        }
+        return result
     }
 
     private fun getCurrentSnapshot(): EditorSnapshot {

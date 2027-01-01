@@ -139,13 +139,20 @@ class SaveGuardTest {
     }
 
     @Test
-    fun aStyleThatChangesTheTextOnTheWayBackIsReportedAsText() {
+    fun aStyleOverNothingButSpaceIsNotADifference() {
         val state = HyphenTextState("some text")
-        // Bold over a lone space is saved as "** **", which is not bold when read back.
+        // Bold over a lone space cannot be written ("** **" is not bold) and does not show.
         state.replaceSpans(listOf(MarkupStyleRange(MarkupStyle.Bold, 4, 5)))
-        val check = state.checkSave()
-        assertIs<SaveCheck.TextDiffers>(check)
-        assertEquals(4, check.offset)
+        assertEquals("some text", state.toMarkdown())
+        assertEquals(SaveCheck.Matches, state.checkSave())
+    }
+
+    @Test
+    fun aStyleThatReachesOverALineEndOrASpaceIsNotADifference() {
+        val state = HyphenTextState("one two\nthree")
+        state.replaceSpans(listOf(MarkupStyleRange(MarkupStyle.Bold, 3, 13)))
+        assertEquals("one **two\nthree**", state.toMarkdown())
+        assertEquals(SaveCheck.Matches, state.checkSave())
     }
 
     @Test

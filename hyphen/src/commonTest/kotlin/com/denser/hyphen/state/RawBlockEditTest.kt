@@ -164,4 +164,61 @@ class RawBlockEditTest {
         assertTrue(!MarkdownSerializer.matchesStoredRaw("ab cd", 0, 5, "ab cx"), "different letter")
         assertTrue(!MarkdownSerializer.matchesStoredRaw("ab\tcd", 0, 5, "ab cd"), "a tab is not a space")
     }
+
+    // ---- styles and raw blocks -------------------------------------------------------
+
+    @Test
+    fun aStyleAppliedAcrossARawBlockStaysOffIt() {
+        val source = "one\n\n```\ncode\n```\n\ntwo\n"
+        val state = edited(source, Edit.ToggleStyle(0, source.length - 1, StyleName.Bold))
+        assertEquals("**one**\n\n```\ncode\n```\n\n**two**\n", state.toMarkdown())
+        assertNull(EditorRules.checkScript(source, listOf(Edit.ToggleStyle(0, source.length - 1, StyleName.Bold))))
+    }
+
+    @Test
+    fun aStyleAppliedInsideARawBlockDoesNothing() {
+        val source = "| a | b |\n| --- | --- |\n| 1 | 2 |\n"
+        val state = edited(source, Edit.ToggleStyle(2, 3, StyleName.Bold))
+        assertEquals(source, state.toMarkdown())
+        assertEquals(emptyList(), state.spans.filter { it.style == MarkupStyle.Bold })
+    }
+
+    @Test
+    fun aStyleAppliedOverPartOfARawPieceStaysOffIt() {
+        // The shortcut link "[x]" is shown as the file has it.
+        val state = edited("a [x] b", Edit.ToggleStyle(0, 4, StyleName.Italic))
+        assertEquals("*a* [x] b", state.toMarkdown())
+    }
+
+    @Test
+    fun aHeadingIsNotAppliedToALineInsideARawBlock() {
+        val source = "```\ncode\n```\n"
+        val state = edited(source, Edit.ToggleStyle(5, 5, StyleName.H2))
+        assertEquals(source, state.toMarkdown())
+        assertEquals(emptyList(), state.spans.filter { it.style == MarkupStyle.H2 })
+        // A rule is a raw block of one line.
+        assertEquals("a\n\n---\n", edited("a\n\n---\n", Edit.ToggleStyle(4, 4, StyleName.H1)).toMarkdown())
+    }
+
+    @Test
+    fun aHeadingIsAppliedToALineThatOnlyHoldsARawPiece() {
+        val state = edited("Title [x] here\n", Edit.ToggleStyle(2, 2, StyleName.H1))
+        assertEquals("# Title [x] here\n", state.toMarkdown())
+    }
+
+    @Test
+    fun aStyleWrittenAroundARawPieceSurvivesTypingNearIt() {
+        // "_[x]_" is italic around a raw piece. Typing on the line above re-read it and
+        // took the italic off.
+        val state = edited("\n_[x]_", Edit.Insert(0, "a"))
+        assertEquals("a\n_[x]_", state.toMarkdown())
+        val around = edited("*a [x] b* c", Edit.Insert(9, "d"))
+        assertEquals("*a [x] b* cd", around.toMarkdown())
+    }
+
+    @Test
+    fun aStyleAroundACodeSpanSurvivesTypingNearIt() {
+        val state = edited("**a `b` c** d", Edit.Insert(7, "e"))
+        assertEquals("**a `b` c** de", state.toMarkdown())
+    }
 }

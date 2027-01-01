@@ -316,9 +316,14 @@ object EditorRules {
     /**
      * Spans in one order, each with the markers it would really be saved with: an origin
      * that no longer fits the text, or that says what the editor writes anyway, is left out.
+     *
+     * Inline styles are compared as saving places their markers: cut at every line end,
+     * without the spaces at their ends and without a line's list or quote marker. Markdown
+     * cannot say that a style covers those, and none of them shows on screen, so an
+     * editor whose bold runs over a line end equals one with bold on both lines.
      */
     private fun normalized(spans: List<MarkupStyleRange>, text: CharSequence): List<MarkupStyleRange> =
-        spans.map { MarkdownSerializer.withEffectiveOrigin(it, text) }
+        MarkdownSerializer.asSaved(spans, text).map { MarkdownSerializer.withEffectiveOrigin(it, text) }
             .sortedWith(
                 compareBy<MarkupStyleRange>(
                     { it.start }, { it.end }, { it.style.toString() }, { it.origin?.open.orEmpty() }, { it.origin?.close.orEmpty() },

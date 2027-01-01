@@ -377,4 +377,80 @@ class BlockStyleManagerTest {
 
         assertEquals("1. First\n  - Nested bullet\n2. Second", state.text.toString())
     }
+
+    // ---- numbering stays in the list that was toggled ----------------------------------
+
+    private fun toggled(text: String, at: Int, style: MarkupStyle, end: Int = at): String {
+        val state = HyphenTextState(text)
+        val spans = state.spans.toList()
+        state.textFieldState.edit {
+            BlockStyleManager.applyBlockStyle(this, spans, TextRange(at, end), style)
+        }
+        return state.text
+    }
+
+    @Test
+    fun `numbering a line leaves other lists alone`() {
+        val text = "5. five\n6. six\n\npara\n\n3. three\n9. nine"
+        assertEquals(
+            "5. five\n6. six\n\n1. para\n\n3. three\n9. nine",
+            toggled(text, text.indexOf("para"), MarkupStyle.OrderedList),
+        )
+    }
+
+    @Test
+    fun `a list keeps the number it starts with`() {
+        val text = "5. five\n6. six\nseven"
+        assertEquals("5. five\n6. six\n7. seven", toggled(text, text.length, MarkupStyle.OrderedList))
+        // A line numbered at the top of a list takes the list's first number.
+        val top = "zero\n5. five\n6. six"
+        assertEquals("5. zero\n6. five\n7. six", toggled(top, 0, MarkupStyle.OrderedList))
+        // So do several lines numbered at once.
+        val several = "a\nb\n5. five"
+        assertEquals("5. a\n6. b\n7. five", toggled(several, 0, MarkupStyle.OrderedList, end = 3))
+    }
+
+    @Test
+    fun `numbers inside a fenced block are not touched`() {
+        val text = "1. one\n```\n7. in a fence\n```\npara"
+        assertEquals("1. one\n```\n7. in a fence\n```\n1. para", toggled(text, text.length, MarkupStyle.OrderedList))
+    }
+
+    @Test
+    fun `taking a number away leaves the items after it as they are`() {
+        val text = "1. one\n2. two\n3. three"
+        assertEquals("1. one\ntwo\n3. three", toggled(text, text.indexOf("two"), MarkupStyle.OrderedList))
+    }
+
+    @Test
+    fun `other block styles number nothing`() {
+        val text = "3. three\n9. nine\n\npara"
+        assertEquals("3. three\n9. nine\n\n- para", toggled(text, text.length, MarkupStyle.BulletList))
+        assertEquals("3. three\n9. nine\n\n> para", toggled(text, text.length, MarkupStyle.Blockquote))
+    }
+
+    @Test
+    fun `nested items count on their own`() {
+        val text = "4. a\n  1. x\n  y\n5. b"
+        assertEquals("4. a\n  1. x\n  2. y\n5. b", toggled(text, text.indexOf("y"), MarkupStyle.OrderedList))
+    }
+
+    @Test
+    fun `a bullet item turned into a numbered one joins the list above it`() {
+        val text = "2. a\n- b\n8. c"
+        assertEquals("2. a\n3. b\n4. c", toggled(text, text.indexOf("b"), MarkupStyle.OrderedList))
+    }
+
+    @Test
+    fun `ticking a box keeps the marker and spacing of the item`() {
+        fun ticked(text: String): String {
+            val state = HyphenTextState(text)
+            state.textFieldState.edit { BlockStyleManager.toggleCheckbox(this, emptyList(), 0, strictPrefixCheck = false) }
+            return state.text
+        }
+        assertEquals("* [x] a", ticked("* [ ] a"))
+        assertEquals("* [ ] a", ticked("* [x] a"))
+        assertEquals("- [ ] a", ticked("- [X] a"))
+        assertEquals("  - [x] a", ticked("  - [ ] a"))
+    }
 }
