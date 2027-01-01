@@ -1,4 +1,2 @@
 # input	rule	mode	kind	hash	status	note
 # status is todo (a fault to fix) or accepted (looked at and agreed). See docs/testing.md.
-real-rust-rfcs#text/3529-cargo-path-bases.md	OpenSaveIdentical	Forced	same-meaning	bb2b7d4ceccd	todo
-real-rust-rfcs#text/3529-cargo-path-bases.md	OpenSaveIdentical	Normal	same-meaning	bb2b7d4ceccd	todo

@@ -114,8 +114,9 @@ internal object SpanManager {
      * The order of the list is kept: a joined span stands where its first part stood. Saving
      * relies on that order for styles that cover exactly the same text, which it nests in
      * list order. A span that is not joined with anything is kept as it is, with its origin.
-     * So is a span with an origin that lies inside another span of its own style: that is a
-     * style the file writes inside itself, like `*a *b* c*`.
+     * So is a span with an origin that lies inside another span of its own style, for the
+     * styles a file can write inside themselves, like `*a *b* c*`. Any other style is only
+     * ever there once over a piece of text, and keeps the markers of its first part.
      */
     fun consolidateSpans(spans: List<MarkupStyleRange>): List<MarkupStyleRange> {
         val slots = arrayOfNulls<MarkupStyleRange>(spans.size)
@@ -147,6 +148,7 @@ internal object SpanManager {
             val sorted = indices.sortedWith(
                 compareBy<Int>({ spans[it].start }, { -spans[it].end }, { it }),
             )
+            val nests = style in StyleSets.nestable
             var runStart = -1
             var runEnd = -1
             var runSlot = -1
@@ -155,10 +157,13 @@ internal object SpanManager {
             fun closeRun() {
                 if (runSlot == -1) return
                 val whole = runWhole
-                slots[runSlot] = if (whole != null && whole.start == runStart && whole.end == runEnd) {
-                    whole
-                } else {
-                    MarkupStyleRange(style, runStart, runEnd)
+                slots[runSlot] = when {
+                    whole == null -> MarkupStyleRange(style, runStart, runEnd)
+                    whole.start == runStart && whole.end == runEnd -> whole
+                    // A heading is its line however much of it was typed since: the parts
+                    // are one heading, written the way its first part was.
+                    style in StyleSets.allHeadings -> whole.copy(start = runStart, end = runEnd)
+                    else -> MarkupStyleRange(style, runStart, runEnd)
                 }
             }
 
@@ -172,7 +177,7 @@ internal object SpanManager {
                         runSlot = index
                         runWhole = span
                     }
-                    span.origin != null && span.end <= runEnd -> slots[index] = span
+                    nests && span.origin != null && span.end <= runEnd -> slots[index] = span
                     else -> {
                         runEnd = maxOf(runEnd, span.end)
                         runSlot = minOf(runSlot, index)

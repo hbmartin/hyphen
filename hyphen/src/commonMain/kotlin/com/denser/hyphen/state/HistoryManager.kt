@@ -6,11 +6,21 @@ import com.denser.hyphen.model.MarkupStyleRange
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
-internal data class EditorSnapshot(
+/**
+ * The editor at one moment. Two snapshots are equal when they show the same thing: the
+ * [ledger] travels with a snapshot so that undo restores it, but is not compared.
+ */
+internal class EditorSnapshot(
     val text: String,
     val selection: TextRange,
-    val spans: List<MarkupStyleRange>
-)
+    val spans: List<MarkupStyleRange>,
+    val ledger: BlockLedger? = null,
+) {
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is EditorSnapshot && text == other.text && selection == other.selection && spans == other.spans)
+
+    override fun hashCode(): Int = (text.hashCode() * 31 + selection.hashCode()) * 31 + spans.hashCode()
+}
 
 internal class HistoryManager(
     private val maxHistorySize: Int = 50,

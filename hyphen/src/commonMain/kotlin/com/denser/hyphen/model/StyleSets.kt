@@ -15,6 +15,14 @@ object StyleSets {
         MarkupStyle.H5,
         MarkupStyle.H6
     )
+    /** Styles a file can write inside themselves, like `*a *b* c*`. */
+    internal val nestable: Set<MarkupStyle> = setOf(
+        MarkupStyle.Bold,
+        MarkupStyle.Italic,
+        MarkupStyle.Strikethrough,
+        MarkupStyle.Highlight,
+    )
+
     val allBlock = listOf(
         MarkupStyle.Blockquote,
         MarkupStyle.BulletList,

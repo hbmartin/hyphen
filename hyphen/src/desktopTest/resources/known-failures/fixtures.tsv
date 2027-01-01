@@ -1,14 +1,4 @@
 # input	rule	mode	kind	hash	status	note
 # status is todo (a fault to fix) or accepted (looked at and agreed). See docs/testing.md.
-escaped/bom-crlf	OpenSaveIdentical	Forced	same-meaning	91b5166f032d	todo
-escaped/bom-crlf	OpenSaveIdentical	Normal	same-meaning	91b5166f032d	todo
-escaped/crlf	OpenSaveIdentical	Forced	same-meaning	10515880adc1	todo
-escaped/crlf	OpenSaveIdentical	Normal	same-meaning	10515880adc1	todo
-escaped/crlf-in-fence	OpenSaveIdentical	Forced	same-meaning	cc93dbd40f63	todo
-escaped/crlf-in-fence	OpenSaveIdentical	Normal	same-meaning	cc93dbd40f63	todo
-escaped/lone-cr	OpenSaveIdentical	Forced	same-meaning	da1cd5b7c741	todo
-escaped/lone-cr	OpenSaveIdentical	Normal	same-meaning	da1cd5b7c741	todo
 escaped/mixed-endings	OpenSaveIdentical	Forced	same-meaning	c06287da3426	todo
-escaped/mixed-endings	OpenSaveIdentical	Normal	same-meaning	c06287da3426	todo
 escaped/trailing-cr	OpenSaveIdentical	Forced	same-meaning	35e20536b35f	todo
-escaped/trailing-cr	OpenSaveIdentical	Normal	same-meaning	35e20536b35f	todo

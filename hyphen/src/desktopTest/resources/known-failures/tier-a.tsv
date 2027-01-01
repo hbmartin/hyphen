@@ -1,8 +1,3 @@
 # input	rule	mode	kind	hash	status	note
 # status is todo (a fault to fix) or accepted (looked at and agreed). See docs/testing.md.
 gfm-regression#1	OpenSaveIdentical	Forced	same-meaning	bdeeb4445b95	todo
-gfm-regression#1	OpenSaveIdentical	Normal	same-meaning	bdeeb4445b95	todo
-gfm-spec#353	OpenSaveIdentical	Forced	different-meaning	2e997674e2e6	todo
-gfm-spec#353	OpenSaveIdentical	Normal	different-meaning	2e997674e2e6	todo
-gfm-spec#355	OpenSaveIdentical	Forced	different-meaning	d1550d5fd163	todo
-gfm-spec#355	OpenSaveIdentical	Normal	different-meaning	d1550d5fd163	todo

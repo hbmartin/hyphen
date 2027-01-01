@@ -3,9 +3,6 @@
 fault-06-space-inside-closing-marker	ExpectedSave	Normal	differs	7883cbe31cc6	todo
 fault-06-space-inside-closing-marker	MatchesFreshLoad	Forced	text	7883cbe31cc6	todo
 fault-06-space-inside-closing-marker	MatchesFreshLoad	Normal	text	7883cbe31cc6	todo
-fault-08-windows-line-endings-lost	OpenSaveIdentical	Forced	differs	8dab70c5b0fb	todo
-fault-08-windows-line-endings-lost	OpenSaveIdentical	Normal	differs	8dab70c5b0fb	todo
-fault-09-byte-order-mark	ExpectedSave	Normal	differs	70de4c7edbbd	todo
 fault-10-typed-backtick-joins-marker	ExpectedSave	Normal	differs	0748cbffa0e1	todo
 fault-10-typed-backtick-joins-marker	MatchesFreshLoad	Forced	text	0748cbffa0e1	todo
 fault-10-typed-backtick-joins-marker	MatchesFreshLoad	Normal	text	0748cbffa0e1	todo
@@ -13,8 +10,6 @@ fault-11-other-lists-renumbered	EditStaysInBlock	Forced	changed-before-block	5dd
 fault-11-other-lists-renumbered	EditStaysInBlock	Normal	changed-before-block	5ddb885f8dfd	todo
 fault-11-other-lists-renumbered	ExpectedSave	Normal	differs	5ddb885f8dfd	todo
 fault-12-checkbox-toggle-rewrites-marker	ExpectedSave	Normal	differs	0b97585b5f62	todo
-rule3-second-save-71b429af	MatchesFreshLoad	Forced	text	2a1ab21e2b31	todo
-rule3-second-save-71b429af	MatchesFreshLoad	Normal	text	2a1ab21e2b31	todo
 rule4-styles-f66b2997	MatchesFreshLoad	Forced	styles	0926381b6ac8	todo
 rule4-styles-f66b2997	MatchesFreshLoad	Normal	styles	0926381b6ac8	todo
 rule4-text-04d863d3	MatchesFreshLoad	Forced	text	d7d3e7bf46dd	todo

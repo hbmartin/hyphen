@@ -38,7 +38,21 @@ object MarkdownSerializer {
     internal fun matchesStoredRaw(text: CharSequence, start: Int, end: Int, raw: String): Boolean =
         regionEquals(text, start, end, raw)
 
-    fun serialize(text: String, spans: List<MarkupStyleRange>): String {
+    /** Which markers a style is saved with. */
+    internal enum class Markers {
+        /** The markers read from the file, without asking whether they still fit the text. */
+        AsWritten,
+
+        /** The markers read from the file while they fit the text, otherwise the editor's own. */
+        Checked,
+
+        /** The editor's own markers. */
+        Own,
+    }
+
+    fun serialize(text: String, spans: List<MarkupStyleRange>): String = serialize(text, spans, Markers.Checked)
+
+    internal fun serialize(text: String, spans: List<MarkupStyleRange>, choice: Markers): String {
         val passthroughSpans = spans
             .filter { it.style is MarkupStyle.Passthrough }
             .sortedBy { it.start }
@@ -74,7 +88,7 @@ object MarkdownSerializer {
             val span = spans[order]
             val safeSpanStart = span.start.coerceIn(0, text.length)
             val safeSpanEnd = span.end.coerceIn(safeSpanStart, text.length)
-            val markers = markersFor(span, text, safeSpanStart, safeSpanEnd) ?: continue
+            val markers = markersFor(span, text, safeSpanStart, safeSpanEnd, choice) ?: continue
             insertions.add(Insertion(span.start, markers.open, isClosing = false, span.start, span.end, order))
             if (markers.close.isNotEmpty()) {
                 insertions.add(Insertion(span.end, markers.close, isClosing = true, span.start, span.end, order))
@@ -130,9 +144,19 @@ object MarkdownSerializer {
      * still fit the text, otherwise the editor's own. `null` for a style saved without
      * markers (a list line, a raw block, a bare URL).
      */
-    internal fun markersFor(span: MarkupStyleRange, text: CharSequence, start: Int = span.start, end: Int = span.end): SpanOrigin? {
+    internal fun markersFor(
+        span: MarkupStyleRange,
+        text: CharSequence,
+        start: Int = span.start,
+        end: Int = span.end,
+        choice: Markers = Markers.Checked,
+    ): SpanOrigin? {
         val origin = span.origin
-        if (origin != null && originFits(span.style, origin, text, start, end)) return origin
+        if (origin != null && choice != Markers.Own && start < end &&
+            (choice == Markers.AsWritten || originFits(span.style, origin, text, start, end))
+        ) {
+            return origin
+        }
         return defaultMarkers(span.style, text, start, end)
     }
 

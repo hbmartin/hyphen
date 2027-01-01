@@ -2,6 +2,7 @@ package com.denser.hyphen.markdown
 
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
+import com.denser.hyphen.model.StyleSets
 import com.denser.hyphen.model.SpanOrigin
 import com.denser.hyphen.model.TriggerConfig
 import com.denser.hyphen.state.BlockStyleManager
@@ -31,9 +32,7 @@ internal object JetBrainsMarkdownEngine {
     )
 
     /** Styles that can be written inside themselves. */
-    private val NESTABLE_STYLES: Set<MarkupStyle> = setOf(
-        MarkupStyle.Bold, MarkupStyle.Italic, MarkupStyle.Strikethrough, MarkupStyle.Highlight,
-    )
+    private val NESTABLE_STYLES: Set<MarkupStyle> get() = StyleSets.nestable
 
     private val HEADING_STYLE_BY_TYPE = mapOf(
         MarkdownElementTypes.ATX_1 to MarkupStyle.H1,
@@ -182,6 +181,7 @@ internal object JetBrainsMarkdownEngine {
             newCursorPosition = cleanCursor,
             explicitlyClosedStyles = closedStyles,
             rawDeletions = mergedDeletions,
+            blockStarts = topLevelBlockStarts(root),
         )
     }
 
@@ -244,6 +244,17 @@ internal object JetBrainsMarkdownEngine {
             }
         }
         ctx.tooDeep = false
+    }
+
+    /** Where each top-level block starts: every child of the file that is not a line end or blank space. */
+    private fun topLevelBlockStarts(root: ASTNode): List<Int> {
+        val starts = ArrayList<Int>()
+        for (child in root.children) {
+            val type = child.type
+            if (type == MarkdownTokenTypes.EOL || type == MarkdownTokenTypes.WHITE_SPACE) continue
+            if (child.startOffset < child.endOffset) starts.add(child.startOffset)
+        }
+        return starts
     }
 
     private fun <T> truncate(list: MutableList<T>, size: Int) {

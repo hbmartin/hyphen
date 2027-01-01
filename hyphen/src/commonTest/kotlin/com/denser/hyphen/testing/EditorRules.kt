@@ -27,7 +27,7 @@ enum class SaveMode { Normal, Forced }
 
 fun exportFor(state: HyphenTextState, mode: SaveMode): String = when (mode) {
     SaveMode.Normal -> state.toMarkdown()
-    SaveMode.Forced -> state.toMarkdown()
+    SaveMode.Forced -> state.toMarkdownRewritingEveryBlock()
 }
 
 /**
@@ -142,7 +142,7 @@ object EditorRules {
         for ((step, edit) in script.withIndex()) {
             val before = view
             val anchor = try {
-                if (Rule.EditStaysInBlock in rules) exportAnchor(driver, edit, before.export) else null
+                if (Rule.EditStaysInBlock in rules) exportAnchor(driver, edit, mode) else null
             } catch (t: Throwable) {
                 return crash(step, edit, "partial-save", t)
             }
@@ -286,21 +286,13 @@ object EditorRules {
     }
 
     /**
-     * Where the edit sits in the saved text. Saving a prefix or a suffix of the screen
-     * text gives an offset on each side; neither is exact inside a styled run, so the
-     * widest range they give is used.
+     * Where the edit sits in the saved text. The editor tells which piece of the saved
+     * text holds each end of the edit; which block of the file that is, and so what may
+     * change, is then worked out from the saved text alone by [BlockSegmenter].
      */
-    private fun exportAnchor(driver: EditorDriver, edit: Edit, export: String): IntRange? {
+    private fun exportAnchor(driver: EditorDriver, edit: Edit, mode: SaveMode): IntRange? {
         val target = driver.targetRange(edit) ?: return null
-        val state = driver.state
-        val length = driver.length
-        val offsets = listOf(
-            state.toMarkdown(0, target.first).length,
-            export.length - state.toMarkdown(target.first, length).length,
-            state.toMarkdown(0, target.last).length,
-            export.length - state.toMarkdown(target.last, length).length,
-        ).map { it.coerceIn(0, export.length) }
-        return offsets.min()..offsets.max()
+        return driver.state.savedRangeOf(target.first, target.last, rewriteAll = mode == SaveMode.Forced)
     }
 
     private fun savesUndoPointFirst(edit: Edit): Boolean = when (edit) {

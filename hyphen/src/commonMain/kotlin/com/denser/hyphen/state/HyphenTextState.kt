@@ -375,8 +375,17 @@ class HyphenTextState(
             selectionManager.isFocused = value
         }
 
+    /**
+     * Which top-level blocks of the loaded file are untouched, so that saving writes them
+     * back from the file's own characters. Replaced, never changed: see [BlockLedger].
+     */
+    private var ledger: BlockLedger = BlockLedger.edited("")
+
+    /** What [toMarkdown] last wrote for each edited block, so that an unchanged one is not checked again. */
+    private var writtenRuns: Map<WrittenRunKey, String> = emptyMap()
+
     init {
-        val normalizedInitial = normalizeLineEndings(initialText)
+        val normalizedInitial = normalizeSource(initialText)
         val markdownResult = readMarkdown { MarkdownProcessor.process(normalizedInitial, 0, triggerConfigs) }
         if (markdownResult != null) {
             textFieldState.edit {
@@ -386,6 +395,31 @@ class HyphenTextState(
         } else {
             textFieldState.setTextAndPlaceCursorAtEnd(normalizedInitial)
         }
+        ledger = loadedLedger(initialText, normalizedInitial, markdownResult)
+    }
+
+    private fun loadedLedger(
+        source: String,
+        normalized: String,
+        result: MarkdownProcessor.ProcessResult?,
+    ): BlockLedger = BlockLedger.load(
+        source = source,
+        normalized = normalized,
+        blockStarts = result?.blockStarts?.takeIf { it.isNotEmpty() },
+        deletions = result?.rawDeletions ?: emptyList(),
+        cleanText = result?.cleanText ?: normalized,
+        spans = _spans.toList(),
+    )
+
+    /** Brings the ledger up to date with the text, marking what changed since it last was. */
+    private fun syncLedger() {
+        ledger = ledger.synced(textFieldState.text)
+    }
+
+    /** The ledger, up to date, for tests. */
+    internal fun ledgerForTest(): BlockLedger {
+        syncLedger()
+        return ledger
     }
 
     // -------------------------------------------------------------------------
@@ -490,6 +524,10 @@ class HyphenTextState(
     @OptIn(ExperimentalFoundationApi::class)
     fun processInput(buffer: TextFieldBuffer) {
         if (isUndoingOrRedoing) return
+
+        // The text as the last change left it: whatever that change touched is marked now,
+        // before this one adds to it, so that each change marks only its own blocks.
+        syncLedger()
 
         val previousText: CharSequence = textFieldState.text
         var newText: CharSequence = buffer.asCharSequence()
@@ -1541,9 +1579,19 @@ class HyphenTextState(
      * The result is suitable for storage, transmission, or pasting into any Markdown-aware
      * surface.
      *
+     * For the whole content, the result is the file that was loaded wherever it has not
+     * been edited: every top-level block (a paragraph, a whole list, a whole quote, a
+     * table, a fenced block) that still has the text and styles it was read with is
+     * written back character for character, with its own line endings. A block that has
+     * been edited is written from its text and styles, with the markers the file used
+     * where they still apply and the line ending the file uses most. A byte order mark at
+     * the start of the loaded file is put back. So a file that was opened and not edited
+     * is returned unchanged, and an edit changes only the block it was made in.
+     *
      * An optional character range can be specified to serialize only a substring — used
      * internally by the clipboard integration when the user copies a selection. Out-of-bounds
-     * values are clamped silently.
+     * values are clamped silently. A substring is always written from text and styles,
+     * with `\n` line endings.
      *
      * @param start Start index of the range to serialize, inclusive. Defaults to `0`.
      * @param end End index of the range to serialize, exclusive. Defaults to [text] length.
@@ -1558,18 +1606,120 @@ class HyphenTextState(
             _cachedMarkdown?.let { return it }
         }
 
-        val exportSpans = spans.filter { span ->
-            val style = span.style
-            if (style is MarkupStyle.Mention) style.id.isNotEmpty() else true
+        if (safeStart != 0 || safeEnd != docLen) {
+            return MarkdownSerializer.serialize(textFieldState.text.toString(), exportSpans(), safeStart, safeEnd)
         }
-        
-        val serialized = MarkdownSerializer.serialize(textFieldState.text.toString(), exportSpans, safeStart, safeEnd)
-        val result = serialized
-
-        if (safeStart == 0 && safeEnd == docLen) {
-            _cachedMarkdown = result
-        }
+        val result = writeWholeText(rewriteAll = false)
+        _cachedMarkdown = result
         return result
+    }
+
+    /**
+     * The whole text as Markdown with every block written from the editor's text and
+     * styles, none from the file's own characters: what [toMarkdown] gives for a block that
+     * has been edited, for all of them. Tests use it to measure that part of saving.
+     */
+    internal fun toMarkdownRewritingEveryBlock(): String = writeWholeText(rewriteAll = true)
+
+    private fun exportSpans(): List<MarkupStyleRange> = spans.filter { span ->
+        val style = span.style
+        if (style is MarkupStyle.Mention) style.id.isNotEmpty() else true
+    }
+
+    /**
+     * Where the text between [start] and [end] lies in what [toMarkdown] returns (or
+     * [toMarkdownRewritingEveryBlock], with [rewriteAll]). The piece that holds each end is
+     * exact; inside a piece the place is as near as saving part of it can tell, and so a
+     * range is returned that holds it. Tests use it to see which block an edit was in.
+     */
+    internal fun savedRangeOf(start: Int, end: Int, rewriteAll: Boolean = false): IntRange {
+        val current = textFieldState.text.toString()
+        val spans = exportSpans()
+        val low = start.coerceIn(0, current.length)
+        val high = end.coerceIn(low, current.length)
+        var first = Int.MAX_VALUE
+        var last = Int.MIN_VALUE
+        var total = 0
+        writeWholeText(rewriteAll) { pieceStart, pieceEnd, writtenStart, writtenEnd ->
+            total = writtenEnd
+            for (position in intArrayOf(low, high)) {
+                // A place between two pieces belongs to the one that follows it, and the
+                // end of a range that is not empty to the piece the range ends in.
+                val inside = if (position == high && low < high) {
+                    position > pieceStart && position <= pieceEnd
+                } else {
+                    (position >= pieceStart && position < pieceEnd) || (position == current.length && pieceEnd == position)
+                }
+                if (!inside) continue
+                val before = ledger.withLineEndings(MarkdownSerializer.serialize(current, spans, pieceStart, position)).length
+                val after = ledger.withLineEndings(MarkdownSerializer.serialize(current, spans, position, pieceEnd)).length
+                for (offset in intArrayOf(writtenStart + before, writtenEnd - after)) {
+                    val placed = offset.coerceIn(writtenStart, maxOf(writtenStart, writtenEnd - 1))
+                    if (placed < first) first = placed
+                    if (placed > last) last = placed
+                }
+            }
+        }
+        if (first > last) return total..total
+        return first..last
+    }
+
+    private fun writeWholeText(
+        rewriteAll: Boolean,
+        onPiece: ((start: Int, end: Int, writtenStart: Int, writtenEnd: Int) -> Unit)? = null,
+    ): String {
+        syncLedger()
+        val current = textFieldState.text.toString()
+        val exportSpans = exportSpans()
+        val written = HashMap<WrittenRunKey, String>()
+        val result = ledger.write(current, exportSpans, rewriteAll, onPiece) { start, end ->
+            val inside = ArrayList<MarkupStyleRange>()
+            for (span in exportSpans) {
+                val from = maxOf(span.start, start)
+                val to = minOf(span.end, end)
+                if (from < to) inside.add(span.copy(start = from - start, end = to - start))
+            }
+            val key = WrittenRunKey(current.substring(start, end), inside)
+            val run = writtenRuns[key] ?: writeRun(key.text, key.spans)
+            written[key] = run
+            run
+        }
+        if (!rewriteAll) writtenRuns = written
+        return result
+    }
+
+    /**
+     * Writes one edited block as Markdown, and reads the result back to see that it is the
+     * block: the same text with the same styles.
+     *
+     * The markers the file used are tried first, exactly as they were read. Where those do
+     * not read back as the block (its text has changed around them), the markers are
+     * checked against the text one by one, and last the editor's own are used.
+     */
+    private fun writeRun(text: String, spans: List<MarkupStyleRange>): String {
+        val checked = MarkdownSerializer.serialize(text, spans, MarkdownSerializer.Markers.Checked)
+        if (spans.none { it.origin != null }) return checked
+
+        val asWritten = MarkdownSerializer.serialize(text, spans, MarkdownSerializer.Markers.AsWritten)
+        if (readsBackAs(asWritten, text, spans)) return asWritten
+        if (checked != asWritten && readsBackAs(checked, text, spans)) return checked
+        val own = MarkdownSerializer.serialize(text, spans, MarkdownSerializer.Markers.Own)
+        if (own != checked && readsBackAs(own, text, spans)) return own
+        return checked
+    }
+
+    /** True when reading [markdown] gives [text] with [spans]. */
+    private fun readsBackAs(markdown: String, text: String, spans: List<MarkupStyleRange>): Boolean {
+        val result = try {
+            MarkdownProcessor.process(markdown, 0, triggerConfigs)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return false
+        }
+        if ((result?.cleanText ?: markdown) != text) return false
+        val read = if (result == null) emptyList() else SpanManager.consolidateSpans(result.newSpans)
+        return comparableSpans(read) == comparableSpans(spans)
     }
 
     /**
@@ -1640,10 +1790,10 @@ class HyphenTextState(
      * * @param markdown The Markdown string to parse and display.
      */
     fun setMarkdown(markdown: String) {
-        val normalized = normalizeLineEndings(markdown)
+        val normalized = normalizeSource(markdown)
         parseFailure = null
         val markdownResult = readMarkdown { MarkdownProcessor.process(normalized, 0, triggerConfigs) }
-        applyLoadedMarkdown(normalized, markdownResult)
+        applyLoadedMarkdown(markdown, normalized, markdownResult)
     }
 
     /**
@@ -1661,7 +1811,7 @@ class HyphenTextState(
      * @param markdown The Markdown string to parse and display.
      */
     suspend fun setMarkdownAsync(markdown: String) {
-        val normalized = normalizeLineEndings(markdown)
+        val normalized = normalizeSource(markdown)
         // The failure is carried back to the calling thread before it is stored.
         var failure: Exception? = null
         val markdownResult = withContext(Dispatchers.Default) {
@@ -1675,18 +1825,24 @@ class HyphenTextState(
             }
         }
         parseFailure = failure
-        applyLoadedMarkdown(normalized, markdownResult)
+        applyLoadedMarkdown(markdown, normalized, markdownResult)
     }
 
-    private fun applyLoadedMarkdown(fallbackText: String, markdownResult: MarkdownProcessor.ProcessResult?) {
+    private fun applyLoadedMarkdown(
+        source: String,
+        normalized: String,
+        markdownResult: MarkdownProcessor.ProcessResult?,
+    ) {
         textFieldState.edit {
-            replace(0, length, markdownResult?.cleanText ?: fallbackText)
+            replace(0, length, markdownResult?.cleanText ?: normalized)
         }
 
         replaceSpans(
             if (markdownResult != null) SpanManager.consolidateSpans(markdownResult.newSpans)
             else emptyList()
         )
+        ledger = loadedLedger(source, normalized, markdownResult)
+        writtenRuns = emptyMap()
 
         clearPendingOverrides()
         dismissSpanInteraction()
@@ -1803,7 +1959,10 @@ class HyphenTextState(
         }
     }
 
-    private fun getCurrentSnapshot() = EditorSnapshot(text, selection, _spans.toList())
+    private fun getCurrentSnapshot(): EditorSnapshot {
+        syncLedger()
+        return EditorSnapshot(text, selection, _spans.toList(), ledger)
+    }
 
     /**
      * Replaces the full span list atomically and invalidates the serialized Markdown cache.
@@ -1922,6 +2081,9 @@ class HyphenTextState(
         }
     }
 
+    /** An edited block as it was last written: its text and the styles inside it. */
+    private data class WrittenRunKey(val text: String, val spans: List<MarkupStyleRange>)
+
     private companion object {
         /** Characters shown on each side of the first difference in [SaveCheck.TextDiffers]. */
         const val SAVE_CHECK_CONTEXT = 30
@@ -1984,6 +2146,13 @@ class HyphenTextState(
     private fun normalizeLineEndings(text: String): String =
         if (text.indexOf('\r') == -1) text else text.replace("\r\n", "\n").replace('\r', '\n')
 
+    /**
+     * The text of a file as it is read: without a leading byte order mark, and with every
+     * line ending as `\n`. Saving puts both back (see [BlockLedger]).
+     */
+    private fun normalizeSource(source: String): String =
+        normalizeLineEndings(if (source.startsWith(FileFormat.BYTE_ORDER_MARK)) source.substring(1) else source)
+
     private fun restoreSnapshot(snapshot: EditorSnapshot) {
         isUndoingOrRedoing = true
         textFieldState.edit {
@@ -1991,6 +2160,9 @@ class HyphenTextState(
             this.selection = snapshot.selection
         }
         replaceSpans(snapshot.spans)
+        // The ledger that belonged to that moment comes back with it, so a block whose edit
+        // is undone is saved from the file's own characters again.
+        ledger = snapshot.ledger?.takeIf { it.text == snapshot.text } ?: BlockLedger.edited(snapshot.text, ledger.format)
         clearPendingOverrides()
         updateActiveTrigger(null)
         dismissSpanInteraction()

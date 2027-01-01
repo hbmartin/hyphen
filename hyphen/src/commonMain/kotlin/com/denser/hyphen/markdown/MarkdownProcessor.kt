@@ -12,6 +12,8 @@ internal object MarkdownProcessor {
         val newCursorPosition: Int,
         val explicitlyClosedStyles: Set<MarkupStyle> = emptySet(),
         val rawDeletions: List<IntRange> = emptyList(),
+        /** Where each top-level block starts in the text that was read; empty when not known. */
+        val blockStarts: List<Int> = emptyList(),
     ) {
         fun mapRawToClean(rawOffset: Int): Int =
             MarkdownProcessor.mapRawToClean(rawOffset, rawDeletions, cleanText.length)
