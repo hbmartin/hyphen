@@ -1,0 +1,11 @@
+{
+  "id": "rule6-changed-before-block-ef169e42",
+  "foundBy": "property survey, seed 20260101",
+  "rule": "EditStaysInBlock",
+  "kind": "changed-before-block",
+  "userReachable": "unknown",
+  "source": "<u>[x]pha</u> [[Page|https://example.com/a_b]]\n\n not a heading\n1. not a list\n___\n![[file.png]] %%alpha 1.%%",
+  "script": [
+    "delete 61 100"
+  ]
+}

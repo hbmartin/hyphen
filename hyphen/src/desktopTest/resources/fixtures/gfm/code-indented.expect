@@ -1,0 +1,3 @@
+# Indented code is turned off while editing; the file is saved unchanged.
+status: source-on-purpose
+text "paragraph\n\n    indented code\n    second line\n\nparagraph\n"

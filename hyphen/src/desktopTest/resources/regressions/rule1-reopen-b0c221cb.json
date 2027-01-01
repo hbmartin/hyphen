@@ -1,0 +1,9 @@
+{
+  "id": "rule1-reopen-b0c221cb",
+  "foundBy": "property survey, seed 20260101",
+  "rule": "NoThrow",
+  "kind": "reopen:MarkdownParsingException",
+  "userReachable": "unknown",
+  "source": "_[x] e_",
+  "script": []
+}

@@ -1,0 +1,18 @@
+[
+  { "id": "escaped/crlf", "source": "# Title\r\n\r\nFirst *line*.\r\nSecond line.\r\n\r\n- one\r\n- two\r\n" },
+  { "id": "escaped/crlf-in-fence", "source": "```\r\ncode\r\n\r\nmore\r\n```\r\n" },
+  { "id": "escaped/mixed-endings", "source": "unix line\nwindows line\r\nunix again\n\r\nafter a windows blank line\n" },
+  { "id": "escaped/lone-cr", "source": "old mac line\rsecond line\r" },
+  { "id": "escaped/bom", "source": "\ufeff# Title\n\ntext\n" },
+  { "id": "escaped/bom-crlf", "source": "\ufeff# Title\r\n\r\ntext\r\n" },
+  { "id": "escaped/nbsp", "source": "a\u00a0b and 10\u00a0km and **bold\u00a0text**\n\n-\u00a0not a list item\n" },
+  { "id": "escaped/nbsp-only-line", "source": "before\n\u00a0\nafter\n" },
+  { "id": "escaped/nul", "source": "before\u0000after\n\n- item\u0000\n" },
+  { "id": "escaped/tabs", "source": "-\tone\n-\ttwo\n\n\tindented with a tab\n\n1.\tordered\n" },
+  { "id": "escaped/zero-width", "source": "zero\u200bwidth and joiner\u200d and bidi\u202emark\u202c and soft\u00adhyphen\n" },
+  { "id": "escaped/line-separators", "source": "line\u2028separator and paragraph\u2029separator and next\u0085line\n" },
+  { "id": "escaped/form-feed", "source": "before\fafter\n\u000b\n" },
+  { "id": "escaped/private-use", "source": "private \ue000 and \uf8ff and noncharacter \ufffe\n" },
+  { "id": "escaped/lone-surrogate", "source": "lone high \ud83d and lone low \ude00 surrogate\n" },
+  { "id": "escaped/trailing-cr", "source": "line\r\nlast line\r" }
+]

@@ -1,0 +1,11 @@
+{
+  "id": "rule4-text-f216b64b",
+  "foundBy": "property survey, seed 20260101",
+  "rule": "MatchesFreshLoad",
+  "kind": "text",
+  "userReachable": "unknown",
+  "source": "*a#tag x]*",
+  "script": [
+    "insert 6 \"[\""
+  ]
+}

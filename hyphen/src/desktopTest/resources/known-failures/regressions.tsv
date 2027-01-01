@@ -1,0 +1,28 @@
+# input	rule	mode	kind	hash	status	note
+# status is todo (a fault to fix) or accepted (looked at and agreed). See docs/testing.md.
+rule1-edit-37231a40	NoThrow	Forced	edit:MarkdownParsingException	e3b0c44298fc	todo
+rule1-edit-37231a40	NoThrow	Normal	edit:MarkdownParsingException	e3b0c44298fc	todo
+rule1-open-0828ff98	NoThrow	Forced	open:MarkdownParsingException	86961eb180be	todo
+rule1-open-0828ff98	NoThrow	Normal	open:MarkdownParsingException	86961eb180be	todo
+rule1-reopen-b0c221cb	NoThrow	Forced	reopen:MarkdownParsingException	1e6df8f6a932	todo
+rule1-reopen-b0c221cb	NoThrow	Normal	reopen:MarkdownParsingException	1e6df8f6a932	todo
+rule3-second-save-5e0cb63a	SaveReopenSaveStable	Forced	second-save	585174df2196	todo
+rule3-second-save-5e0cb63a	SaveReopenSaveStable	Normal	second-save	585174df2196	todo
+rule3-second-save-ac6f7496	SaveReopenSaveStable	Forced	second-save	70f77ca1580d	todo
+rule3-second-save-ac6f7496	SaveReopenSaveStable	Normal	second-save	70f77ca1580d	todo
+rule4-bare-url-6c581623	MatchesFreshLoad	Forced	bare-url	41126ce8d787	todo
+rule4-bare-url-6c581623	MatchesFreshLoad	Normal	bare-url	41126ce8d787	todo
+rule4-styles-7126141f	MatchesFreshLoad	Forced	styles	17428b4f1f71	todo
+rule4-styles-7126141f	MatchesFreshLoad	Normal	styles	17428b4f1f71	todo
+rule4-styles-bb8f291a	MatchesFreshLoad	Forced	styles	0b7b5de44ddf	todo
+rule4-styles-bb8f291a	MatchesFreshLoad	Normal	styles	0b7b5de44ddf	todo
+rule4-text-3d299b6f	MatchesFreshLoad	Forced	text	fdcf461c5546	todo
+rule4-text-3d299b6f	MatchesFreshLoad	Normal	text	fdcf461c5546	todo
+rule4-text-f216b64b	MatchesFreshLoad	Forced	text	211eb94b1b82	todo
+rule4-text-f216b64b	MatchesFreshLoad	Normal	text	211eb94b1b82	todo
+rule5-stale-raw-block-adc175f7	RawBlocksCurrent	Forced	stale-raw-block	80f0dcd94c94	todo
+rule5-stale-raw-block-adc175f7	RawBlocksCurrent	Normal	stale-raw-block	80f0dcd94c94	todo
+rule6-changed-after-block-e1a45e9c	EditStaysInBlock	Forced	changed-after-block	18bae8a05b2b	todo
+rule6-changed-after-block-e1a45e9c	EditStaysInBlock	Normal	changed-after-block	18bae8a05b2b	todo
+rule6-changed-before-block-ef169e42	EditStaysInBlock	Forced	changed-before-block	ba40dee9199e	todo
+rule6-changed-before-block-ef169e42	EditStaysInBlock	Normal	changed-before-block	ba40dee9199e	todo

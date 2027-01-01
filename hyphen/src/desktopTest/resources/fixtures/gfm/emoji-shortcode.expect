@@ -1,0 +1,3 @@
+# Shortcodes are not part of GFM itself; they stay text.
+status: source-on-purpose
+text "ship it :rocket: and :+1:\n"

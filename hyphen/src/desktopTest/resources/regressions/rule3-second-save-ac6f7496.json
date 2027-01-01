@@ -1,0 +1,9 @@
+{
+  "id": "rule3-second-save-ac6f7496",
+  "foundBy": "property survey, seed 20260101",
+  "rule": "SaveReopenSaveStable",
+  "kind": "second-save",
+  "userReachable": "unknown",
+  "source": "<http://m/]> ",
+  "script": []
+}

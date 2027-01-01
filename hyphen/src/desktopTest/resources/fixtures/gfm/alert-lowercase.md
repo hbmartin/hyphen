@@ -1,0 +1,2 @@
+> [!note]
+> lower case type

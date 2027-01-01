@@ -1,0 +1,6 @@
+# Reference links are looked up and drawn as links; the definitions stay as source.
+status: drawn
+Link(https://example.com/ref) "full"
+Link(https://example.com/collapsed) "collapsed"
+Link(https://example.com/shortcut) "shortcut"
+Raw "[ref]: https://example.com/ref \"Ref title\""

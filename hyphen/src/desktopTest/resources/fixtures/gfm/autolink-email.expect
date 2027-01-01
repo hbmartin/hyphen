@@ -1,0 +1,3 @@
+status: drawn
+text "write to user@example.com today\n"
+Link(mailto:user@example.com) "user@example.com"

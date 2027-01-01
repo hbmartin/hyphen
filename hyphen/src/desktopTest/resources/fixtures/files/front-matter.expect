@@ -1,0 +1,5 @@
+# Front matter is protected as source.
+status: drawn
+Raw "---\ntitle: \"A note\"\ntags: [one, two]\ndate: 2026-01-01\n---"
+H1 "A note"
+not H2

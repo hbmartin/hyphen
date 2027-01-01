@@ -1,0 +1,5 @@
+# Images are kept as source; the app draws them through a slot.
+status: source-on-purpose
+Raw "![alt text](image.png)"
+Raw "![titled](image.png \"Title\")"
+Raw "![ref][img]"

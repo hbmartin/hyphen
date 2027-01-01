@@ -1,0 +1,11 @@
+{
+  "id": "rule4-bare-url-6c581623",
+  "foundBy": "property survey, seed 20260101",
+  "rule": "MatchesFreshLoad",
+  "kind": "bare-url",
+  "userReachable": "unknown",
+  "source": "- http://x",
+  "script": [
+    "enter 7"
+  ]
+}

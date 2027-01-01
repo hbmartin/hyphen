@@ -1,0 +1,3 @@
+status: drawn
+CheckboxChecked "-  [x] two spaces after the marker"
+CheckboxUnchecked "-   [ ] three spaces"

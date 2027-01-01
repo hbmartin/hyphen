@@ -1,0 +1,6 @@
+status: drawn
+text "italic and bold and both\n"
+Italic "italic"
+Bold "bold"
+Bold "both"
+Italic "both"

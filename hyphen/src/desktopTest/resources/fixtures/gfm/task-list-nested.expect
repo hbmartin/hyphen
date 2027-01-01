@@ -1,0 +1,3 @@
+status: drawn
+CheckboxUnchecked "- [ ] parent"
+any CheckboxChecked

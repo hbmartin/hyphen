@@ -1,0 +1,30 @@
+# input	rule	mode	kind	hash	status	note
+# status is todo (a fault to fix) or accepted (looked at and agreed). See docs/testing.md.
+escaped/bom-crlf	OpenSaveIdentical	Forced	same-meaning	91b5166f032d	todo
+escaped/bom-crlf	OpenSaveIdentical	Normal	same-meaning	91b5166f032d	todo
+escaped/crlf	OpenSaveIdentical	Forced	same-meaning	10515880adc1	todo
+escaped/crlf	OpenSaveIdentical	Normal	same-meaning	10515880adc1	todo
+escaped/crlf-in-fence	OpenSaveIdentical	Forced	same-meaning	cc93dbd40f63	todo
+escaped/crlf-in-fence	OpenSaveIdentical	Normal	same-meaning	cc93dbd40f63	todo
+escaped/lone-cr	OpenSaveIdentical	Forced	same-meaning	da1cd5b7c741	todo
+escaped/lone-cr	OpenSaveIdentical	Normal	same-meaning	da1cd5b7c741	todo
+escaped/mixed-endings	OpenSaveIdentical	Forced	same-meaning	c06287da3426	todo
+escaped/mixed-endings	OpenSaveIdentical	Normal	same-meaning	c06287da3426	todo
+escaped/nbsp	OpenSaveIdentical	Forced	different-meaning	a023fdf8c682	todo
+escaped/nbsp	OpenSaveIdentical	Normal	different-meaning	a023fdf8c682	todo
+escaped/nbsp-only-line	OpenSaveIdentical	Forced	different-meaning	acc6096eced1	todo
+escaped/nbsp-only-line	OpenSaveIdentical	Normal	different-meaning	acc6096eced1	todo
+escaped/trailing-cr	OpenSaveIdentical	Forced	same-meaning	35e20536b35f	todo
+escaped/trailing-cr	OpenSaveIdentical	Normal	same-meaning	35e20536b35f	todo
+gfm/autolink-angle	OpenSaveIdentical	Forced	same-meaning	5842f724685b	todo
+gfm/autolink-angle	OpenSaveIdentical	Normal	same-meaning	5842f724685b	todo
+gfm/code-span	OpenSaveIdentical	Forced	same-meaning	a93e01c3ce16	todo
+gfm/code-span	OpenSaveIdentical	Normal	same-meaning	a93e01c3ce16	todo
+gfm/emphasis-underscore	OpenSaveIdentical	Forced	same-meaning	8ed34276f561	todo
+gfm/emphasis-underscore	OpenSaveIdentical	Normal	same-meaning	8ed34276f561	todo
+gfm/headings-atx-closed	OpenSaveIdentical	Forced	same-meaning	08414c3d1868	todo
+gfm/headings-atx-closed	OpenSaveIdentical	Normal	same-meaning	08414c3d1868	todo
+gfm/links-inline	MatchesFreshLoad	Forced	text	352d412e1269	todo
+gfm/links-inline	MatchesFreshLoad	Normal	text	352d412e1269	todo
+gfm/links-inline	OpenSaveIdentical	Forced	different-meaning	352d412e1269	todo
+gfm/links-inline	OpenSaveIdentical	Normal	different-meaning	352d412e1269	todo

@@ -1,0 +1,5 @@
+# Setext headings are turned off while editing; the file is saved unchanged.
+status: source-on-purpose
+not H1
+not H2
+text "Title\n=====\n\nSubtitle\n--------\n"

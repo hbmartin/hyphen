@@ -1,0 +1,4 @@
+status: drawn
+text "italic and bold and snake_case_word\n"
+Italic "italic"
+Bold "bold"

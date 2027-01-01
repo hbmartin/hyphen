@@ -1,0 +1,5 @@
+# Escaped markers stay text. The backslashes are shown; that is on purpose while editing.
+status: source-on-purpose
+not Italic
+not H1
+not OrderedList

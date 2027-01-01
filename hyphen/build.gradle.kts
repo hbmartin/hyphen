@@ -83,6 +83,84 @@ kotlin {
                 implementation(kotlin("test"))
             }
         }
+
+        // Desktop-only test tools: the corpus, the same-meaning oracle, property tests,
+        // fuzzing. See docs/testing.md.
+        named("desktopTest") {
+            dependencies {
+                implementation(project.dependencies.platform(libs.junit.bom))
+                implementation(libs.junit.jupiter)
+                runtimeOnly(libs.junit.platform.launcher)
+                implementation(libs.kotlinx.serialization.json)
+                implementation(libs.commonmark)
+                implementation(libs.commonmark.ext.gfm.tables)
+                implementation(libs.commonmark.ext.gfm.strikethrough)
+                implementation(libs.commonmark.ext.gfm.alerts)
+                implementation(libs.commonmark.ext.autolink)
+                implementation(libs.commonmark.ext.task.list.items)
+                implementation(libs.commonmark.ext.footnotes)
+                implementation(libs.kotest.property)
+                implementation(libs.jazzer.junit)
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+val desktopTestCompilation = kotlin.targets.getByName("desktop").compilations.getByName("test")
+val desktopTestClasspath = files(desktopTestCompilation.output.allOutputs, desktopTestCompilation.runtimeDependencyFiles)
+
+val corpusLock = rootProject.layout.projectDirectory.file("corpus/corpus.lock.json")
+val corpusDir = layout.buildDirectory.dir("corpus")
+val corpusTiers = providers.gradleProperty("corpus.tiers").orElse("A,A-extra,B,C,seed")
+val corpusCache = providers.gradleProperty("corpus.cache")
+    .orElse(providers.systemProperty("user.home").map { "$it/.cache/hyphen-corpus" })
+val corpusSkipped = providers.gradleProperty("corpus.offline").map { it == "skip" }.orElse(false)
+val knownFailuresDir = layout.projectDirectory.dir("src/desktopTest/resources/known-failures")
+val ratchetUpdate = providers.gradleProperty("ratchet.update").map { it == "true" }.orElse(false)
+
+// Downloads the pinned outside test inputs and checks them against corpus/corpus.lock.json.
+val fetchCorpus = tasks.register<JavaExec>("fetchCorpus") {
+    group = "verification"
+    description = "Downloads the pinned test corpus and verifies its checksums."
+    dependsOn("desktopTestClasses")
+    classpath = desktopTestClasspath
+    mainClass.set("com.denser.hyphen.corpus.FetchCorpusKt")
+    args(
+        corpusLock.asFile.absolutePath,
+        corpusCache.get(),
+        corpusDir.get().asFile.absolutePath,
+        corpusTiers.get(),
+    )
+    inputs.file(corpusLock)
+    inputs.property("tiers", corpusTiers)
+    outputs.dir(corpusDir)
+    onlyIf { !corpusSkipped.get() }
+}
+
+tasks.named<Test>("desktopTest") {
+    useJUnitPlatform()
+    dependsOn(fetchCorpus)
+    maxHeapSize = "2g"
+    systemProperty("hyphen.corpus.dir", corpusDir.get().asFile.absolutePath)
+    systemProperty("hyphen.corpus.skip", corpusSkipped.get())
+    systemProperty("hyphen.knownFailures.dir", knownFailuresDir.asFile.absolutePath)
+    systemProperty("hyphen.fixtures.dir", layout.projectDirectory.dir("src/desktopTest/resources/fixtures").asFile.absolutePath)
+    systemProperty("hyphen.regressions.dir", layout.projectDirectory.dir("src/desktopTest/resources/regressions").asFile.absolutePath)
+    systemProperty("hyphen.ratchet.update", ratchetUpdate.get())
+    systemProperty("hyphen.reports.dir", layout.buildDirectory.dir("reports/hyphen").get().asFile.absolutePath)
+    // Passed through when given: -Phyphen.seed, -Phyphen.rules, -Phyphen.property.seconds, ...
+    providers.gradlePropertiesPrefixedBy("hyphen.").get().forEach { (name, value) -> systemProperty(name, value) }
+    inputs.dir(knownFailuresDir)
+    inputs.property("corpusSkipped", corpusSkipped)
+    // Rewriting the known-failure lists is a side effect: never skip it as up to date.
+    outputs.upToDateWhen { !ratchetUpdate.get() }
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
 }
 
@@ -136,4 +214,110 @@ mavenPublishing {
             url.set("https://github.com/DenserMeerkat/hyphen")
         }
     }
+}
+// Hand-started fuzzing. One target per run:
+//   ./gradlew :hyphen:fuzz -Pfuzz.target=editAnyFile -Pfuzz.duration=10m -Phyphen.rules=1,5
+// Findings land in build/fuzz; the generated corpus is kept there between runs.
+val fuzzDir = layout.buildDirectory.dir("fuzz")
+
+val seedFuzzCorpus = tasks.register<JavaExec>("seedFuzzCorpus") {
+    group = "verification"
+    description = "Copies the fetched corpus into the fuzzer's starting inputs."
+    dependsOn(fetchCorpus)
+    classpath = desktopTestClasspath
+    mainClass.set("com.denser.hyphen.fuzz.SeedFuzzCorpusKt")
+    args(corpusDir.get().asFile.absolutePath, fuzzDir.get().asFile.absolutePath)
+}
+
+tasks.register<Test>("fuzz") {
+    group = "verification"
+    description = "Runs one Jazzer fuzz target in fuzzing mode (-Pfuzz.target, -Pfuzz.duration)."
+    dependsOn(seedFuzzCorpus)
+    testClassesDirs = desktopTestCompilation.output.classesDirs
+    classpath = desktopTestClasspath
+    useJUnitPlatform()
+    val target = providers.gradleProperty("fuzz.target").orElse("editAnyFile")
+    filter { includeTestsMatching("com.denser.hyphen.fuzz.EditorFuzzTest.${target.get()}") }
+    environment("JAZZER_FUZZ", "1")
+    systemProperty("jazzer.max_duration", providers.gradleProperty("fuzz.duration").orElse("60s").get())
+    systemProperty("jazzer.keep_going", providers.gradleProperty("fuzz.keepGoing").orElse("1").get())
+    // Only Hyphen and the parser steer the fuzzer; instrumenting Compose only slows it down.
+    systemProperty("jazzer.instrumentation_includes", "com.denser.hyphen.**:org.intellij.markdown.**")
+    systemProperty("hyphen.reports.dir", layout.buildDirectory.dir("reports/hyphen").get().asFile.absolutePath)
+    providers.gradlePropertiesPrefixedBy("hyphen.").get().forEach { (name, value) -> systemProperty(name, value) }
+    workingDir = fuzzDir.get().asFile
+    doFirst { workingDir.mkdirs() }
+    maxHeapSize = "2g"
+    outputs.upToDateWhen { false }
+    testLogging {
+        showStandardStreams = true
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
+
+// Mutation testing with PIT, started by hand:
+//   ./gradlew :hyphen:mutationTest
+//   ./gradlew :hyphen:mutationTest -Pmutation.tests=unit     (the hand-written unit tests only)
+//   ./gradlew :hyphen:mutationTest -Pmutation.classes=com.denser.hyphen.state.SpanManager*
+// PIT changes the compiled library one small step at a time and reports which changes no
+// test notices. The report is build/reports/pitest/index.html.
+val pitest: Configuration by configurations.creating
+
+dependencies {
+    pitest(libs.pitest.command.line)
+    pitest(libs.pitest.junit5.plugin)
+    pitest(project.dependencies.platform(libs.junit.bom))
+    pitest(libs.junit.platform.launcher)
+}
+
+tasks.register<JavaExec>("mutationTest") {
+    group = "verification"
+    description = "Runs PIT mutation testing over the markdown and state packages."
+    dependsOn("desktopTestClasses", fetchCorpus)
+    classpath = pitest
+    mainClass.set("org.pitest.mutationtest.commandline.MutationCoverageReport")
+    maxHeapSize = "2g"
+
+    val mainClasses = kotlin.targets.getByName("desktop").compilations.getByName("main").output.classesDirs
+    val reportDir = layout.buildDirectory.dir("reports/pitest")
+    val targetClasses = providers.gradleProperty("mutation.classes")
+        .orElse("com.denser.hyphen.markdown.*,com.denser.hyphen.state.*")
+    // "unit" is the hand-written tests; "all" adds fixtures, saved failures and the GFM
+    // specification. The larger corpus tiers and the random tests stay out: PIT reruns
+    // every test that touches a changed line, and random tests are not repeatable.
+    val unitTests = "com.denser.hyphen.markdown.*,com.denser.hyphen.state.*,com.denser.hyphen.ui.*,com.denser.hyphen.testing.*"
+    val allTests = "$unitTests,com.denser.hyphen.fixtures.*,com.denser.hyphen.corpus.CorpusTest"
+    val tests = providers.gradleProperty("mutation.tests").orElse("all")
+    val threads = providers.gradleProperty("mutation.threads").orElse("4")
+    val testJvmArgs = listOf(
+        "-Dhyphen.corpus.dir=${corpusDir.get().asFile.absolutePath}",
+        "-Dhyphen.knownFailures.dir=${knownFailuresDir.asFile.absolutePath}",
+        "-Dhyphen.fixtures.dir=${layout.projectDirectory.dir("src/desktopTest/resources/fixtures").asFile.absolutePath}",
+        "-Dhyphen.regressions.dir=${layout.projectDirectory.dir("src/desktopTest/resources/regressions").asFile.absolutePath}",
+        "-Dhyphen.reports.dir=${layout.buildDirectory.dir("reports/hyphen-mutation").get().asFile.absolutePath}",
+        "-Xmx1g",
+    )
+    argumentProviders.add(CommandLineArgumentProvider {
+        listOf(
+            "--reportDir", reportDir.get().asFile.absolutePath,
+            "--targetClasses", targetClasses.get(),
+            // Mentions are not used by the e-ink editor and are out of scope.
+            "--excludedClasses", "com.denser.hyphen.markdown.TriggerMentionScanner*,com.denser.hyphen.state.TriggerScanner*",
+            "--targetTests", if (tests.get() == "unit") unitTests else allTests,
+            "--excludedTestClasses", "com.denser.hyphen.corpus.CorpusTest\$*",
+            "--excludedMethods", "tierB_*,tierC_*,manualTiers,describeWhatIsDrawn",
+            "--sourceDirs", layout.projectDirectory.dir("src/commonMain/kotlin").asFile.absolutePath,
+            "--classPath", desktopTestClasspath.files.joinToString(","),
+            "--mutableCodePaths", mainClasses.files.joinToString(","),
+            "--jvmArgs", testJvmArgs.joinToString(","),
+            "--outputFormats", "HTML,XML,CSV",
+            "--timestampedReports=false",
+            "--threads", threads.get(),
+            "--timeoutConst", "8000",
+            "--verbose=false",
+        )
+    })
+    outputs.dir(reportDir)
+    outputs.upToDateWhen { false }
 }

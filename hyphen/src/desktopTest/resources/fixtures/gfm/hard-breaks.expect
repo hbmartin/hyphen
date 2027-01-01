@@ -1,0 +1,3 @@
+# Line breaks are shown as typed.
+status: source-on-purpose
+text "two spaces  \nbackslash\\\nsoft\nbreak\n"
