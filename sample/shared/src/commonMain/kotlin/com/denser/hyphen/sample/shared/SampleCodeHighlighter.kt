@@ -134,3 +134,9 @@ internal object SampleCodeHighlighter {
         else -> null
     }
 }
+
+/**
+ * A code highlighter that uses weight and slant and no colour, for a screen that shows
+ * colours as greys.
+ */
+val monochromeCodeHighlighter: CodeHighlighter get() = SampleCodeHighlighter.monochrome

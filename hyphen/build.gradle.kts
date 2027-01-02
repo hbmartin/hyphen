@@ -104,6 +104,8 @@ kotlin {
                 // The real text field, drawn off screen: replay, redraw counts, keystroke times.
                 implementation(libs.compose.ui.test)
                 implementation(compose.desktop.currentOs)
+                // The notes the keystroke benchmark times, shared with the one on a device.
+                implementation(project(":sample:files"))
             }
         }
     }

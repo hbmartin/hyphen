@@ -1,5 +1,6 @@
 package com.denser.hyphen.bench
 
+import com.denser.hyphen.sample.files.BenchNotes
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn

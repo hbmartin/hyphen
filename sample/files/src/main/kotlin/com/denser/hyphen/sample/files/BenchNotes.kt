@@ -1,6 +1,11 @@
-package com.denser.hyphen.bench
+package com.denser.hyphen.sample.files
 
-/** Notes of a given size for timing. The same arguments always give the same note. */
+/**
+ * Notes of a given size for timing. The same arguments always give the same note.
+ *
+ * The desktop keystroke benchmark of the library and the benchmark on a device both take
+ * their notes from here, so that their times are for the same text.
+ */
 object BenchNotes {
 
     enum class Kind { Styled, ListHeavy, TableHeavy }
@@ -12,6 +17,20 @@ object BenchNotes {
         "paper", "screen", "ink", "margin", "note", "draft", "page", "line", "word", "reader",
         "slow", "quiet", "plain", "steady", "small", "long", "short", "clear", "early", "late",
     )
+
+    /** The kind called [name], whatever its letters' case; null when there is none. */
+    fun kindOf(name: String): Kind? = Kind.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+
+    /**
+     * Where typing happens in [text]: the end of the first [ANCHOR] sentence at or after the
+     * middle, which is far from both ends of the note.
+     */
+    fun typingPlace(text: String): Int {
+        val middle = text.length / 2
+        val after = text.indexOf(ANCHOR, middle)
+        val found = if (after >= 0) after else text.lastIndexOf(ANCHOR)
+        return if (found < 0) middle else found + ANCHOR.length
+    }
 
     fun make(kind: Kind, bytes: Int): String {
         val out = StringBuilder(bytes + 512)

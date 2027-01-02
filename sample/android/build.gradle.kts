@@ -47,6 +47,8 @@ kotlin {
 dependencies {
     implementation(project(":hyphen"))
     implementation(project(":sample:shared"))
+    // The file steps of a safe save and the notes the benchmark types into.
+    implementation(project(":sample:files"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
