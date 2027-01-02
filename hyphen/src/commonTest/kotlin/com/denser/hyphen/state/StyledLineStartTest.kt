@@ -176,16 +176,20 @@ class StyledLineStartTest {
     @Test
     fun aHeadingOverSeveralLinesIsPutOnEachInItsPlace() {
         val state = edited("a\n- b\n> c\nd", Edit.ToggleStyle(0, 11, StyleName.H2))
-        assertEquals("## a\n- ## b\n> c\n## d", state.toMarkdown())
+        assertEquals("## a\n- ## b\n> ## c\n## d", state.toMarkdown())
         assertSavesAsShown(state)
     }
 
     @Test
-    fun aHeadingIsNotPutOnAQuoteLine() {
+    fun aHeadingOnAQuoteLineGoesAfterTheQuoteMarker() {
         val driver = EditorDriver("> quote")
         driver.state.textFieldState.edit { selection = androidx.compose.ui.text.TextRange(3) }
         driver.state.updateSelection(androidx.compose.ui.text.TextRange(3))
-        assertFalse(driver.state.toggleStyle(MarkupStyle.H2))
+        assertTrue(driver.state.toggleStyle(MarkupStyle.H2))
+        assertEquals("> ## quote", driver.state.toMarkdown())
+        assertEquals("> quote", driver.state.text)
+        assertSavesAsShown(driver.state)
+        assertTrue(driver.state.toggleStyle(MarkupStyle.H2))
         assertEquals("> quote", driver.state.toMarkdown())
         assertTrue(driver.state.spans.none { it.style == MarkupStyle.H2 })
     }

@@ -349,15 +349,17 @@ class MarkdownProcessorTest {
     }
 
     @Test
-    fun `blockquotes require space after gt and suppress nested headings or lists`() {
+    fun `blockquotes require space after gt and hold headings and lists`() {
         assertNull(MarkdownProcessor.process(">5 is not a quote", cursorPosition = 0))
 
+        // Upstream showed a heading or a list in a quote as it is written. They are a
+        // heading and a list there in Markdown, and are drawn as such now.
         val multi = MarkdownProcessor.process("> line 1\n> # heading\n> - bullet", cursorPosition = 0)
         assertNotNull(multi)
-        assertEquals("> line 1\n> # heading\n> - bullet", multi.cleanText)
+        assertEquals("> line 1\n> heading\n> - bullet", multi.cleanText)
         assertEquals(3, multi.newSpans.count { it.style == MarkupStyle.Blockquote })
-        assertEquals(0, multi.newSpans.count { it.style == MarkupStyle.H1 })
-        assertEquals(0, multi.newSpans.count { it.style == MarkupStyle.BulletList })
+        assertEquals(listOf(11 to 18), multi.newSpans.filter { it.style == MarkupStyle.H1 }.map { it.start to it.end })
+        assertEquals(listOf(21 to 29), multi.newSpans.filter { it.style == MarkupStyle.BulletList }.map { it.start to it.end })
     }
 
     @Test

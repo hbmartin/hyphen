@@ -90,6 +90,15 @@ internal object SmartParseRange {
             return blockStart until blockEnd
         }
 
+        // A raw piece that starts on the edited line and ends on another, such as
+        // `[[a` and `b]]` on two lines, is found only by reading both.
+        val rawCrossesTheLine = safeSpans.any { span ->
+            span.style is MarkupStyle.Passthrough &&
+                span.start <= prevLineEnd && span.end >= prevLineStart &&
+                (span.start < prevLineStart || span.end > prevLineEnd)
+        }
+        if (rawCrossesTheLine) return null
+
         return lineStart until safeLineEnd
     }
 

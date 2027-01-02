@@ -152,6 +152,26 @@ internal object BlockStyleManager {
         return limit
     }
 
+    /**
+     * How much of the line from [lineStart] to [lineEnd] is quote markers: each `>` and the
+     * one space after it, for a quote in a quote too. Zero when the line does not start
+     * with a `>` that the editor draws as a quote, which is one followed by a space, or
+     * one that is alone on its line.
+     *
+     * What follows the markers is the line as it would be without the quote: a paragraph,
+     * a list item with its indent, a heading.
+     */
+    internal fun quoteLeadLength(text: CharSequence, lineStart: Int, lineEnd: Int): Int {
+        if (lineStart >= lineEnd || text[lineStart] != '>') return 0
+        if (lineStart + 1 < lineEnd && text[lineStart + 1] != ' ' && text[lineStart + 1] != '\t') return 0
+        var i = lineStart
+        while (i < lineEnd && text[i] == '>') {
+            i++
+            if (i < lineEnd && text[i] == ' ') i++
+        }
+        return i - lineStart
+    }
+
     internal fun matchBlockquotePrefixLength(line: String): Int {
         if (line.length < 2) return 0
         if (line[0] != '>' || !isSpace(line[1])) return 0
@@ -196,7 +216,9 @@ internal object BlockStyleManager {
         return lineStarts.any { start ->
             val end = lineEndAt(text, start)
             val lineText = text.substring(start, end)
-            val unindented = lineText.substring(leadingIndentLength(lineText))
+            // A list item in a quote starts after the quote's markers.
+            val afterQuote = lineText.substring(quoteLeadLength(lineText, 0, lineText.length))
+            val unindented = afterQuote.substring(leadingIndentLength(afterQuote))
 
             when (style) {
                 is MarkupStyle.CheckboxUnchecked -> matchCheckboxUncheckedPrefixLength(unindented) > 0
@@ -234,11 +256,19 @@ internal object BlockStyleManager {
         val lineEnd = lineEndAt(bufferText, lineStart)
         val fullLineText = bufferText.substring(lineStart, lineEnd)
 
-        val indentLen = leadingIndentLength(fullLineText)
-        val indent = fullLineText.substring(0, indentLen)
-        val unindentedLine = fullLineText.substring(indentLen)
+        // In a quote, a list item starts after the quote's markers, and so does its
+        // indent. The next line starts with the same markers.
+        val lead = if (state.isStyleAt(lineStart, MarkupStyle.Blockquote)) {
+            quoteLeadLength(fullLineText, 0, fullLineText.length)
+        } else {
+            0
+        }
+        val quote = fullLineText.substring(0, lead)
+        val indentLen = leadingIndentLength(fullLineText, lead, fullLineText.length)
+        val indent = fullLineText.substring(lead, lead + indentLen)
+        val unindentedLine = fullLineText.substring(lead + indentLen)
 
-        val styleCheckIndex = lineStart + indentLen
+        val styleCheckIndex = lineStart + lead + indentLen
 
         if (cursor >= lineEnd) {
             val fenceInfo = CodeFenceUtils.parseOpening(fullLineText)
@@ -267,12 +297,15 @@ internal object BlockStyleManager {
                 matchBulletPrefixLength(unindentedLine)
             state.isStyleAt(styleCheckIndex, MarkupStyle.OrderedList) ->
                 matchOrderedPrefixLength(unindentedLine)
-            state.isStyleAt(styleCheckIndex, MarkupStyle.Blockquote) ->
-                matchBlockquotePrefixLength(fullLineText)
             else -> 0
         }
 
-        if (prefixEndOffset > 0 && cursor < lineStart + indentLen + prefixEndOffset) {
+        // Enter in front of the text of an item or a quote line, among its markers, is an
+        // ordinary line break.
+        if (prefixEndOffset > 0 && cursor < lineStart + lead + indentLen + prefixEndOffset) {
+            return false
+        }
+        if (lead >= 2 && cursor < lineStart + lead) {
             return false
         }
 
@@ -280,7 +313,8 @@ internal object BlockStyleManager {
             state.isStyleAt(styleCheckIndex, MarkupStyle.CheckboxUnchecked) ||
                 state.isStyleAt(styleCheckIndex, MarkupStyle.CheckboxChecked) -> {
                 if (isCheckboxPrefixOnly(unindentedLine)) {
-                    buffer.replace(lineStart, lineEnd, "")
+                    // An empty item ends its list. In a quote the line stays a quote.
+                    buffer.replace(lineStart + lead, lineEnd, "")
                 } else {
                     // The next item has the marker of this one: the same bullet, or the
                     // next number with the same `.` or `)`.
@@ -290,14 +324,14 @@ internal object BlockStyleManager {
                         item.ordered -> nextNumber(unindentedLine, item)
                         else -> unindentedLine.substring(0, 1)
                     }
-                    buffer.insert(cursor, "\n$indent$marker [ ] ")
+                    buffer.insert(cursor, "\n$quote$indent$marker [ ] ")
                 }
                 true
             }
 
             state.isStyleAt(styleCheckIndex, MarkupStyle.BulletList) -> {
                 if (isBulletPrefixOnly(unindentedLine)) {
-                    buffer.replace(lineStart, lineEnd, "")
+                    buffer.replace(lineStart + lead, lineEnd, "")
                 } else {
                     val prefix = if (unindentedLine.isNotEmpty()) {
                         val firstChar = unindentedLine[0]
@@ -309,27 +343,28 @@ internal object BlockStyleManager {
                             }
                         } else "- "
                     } else "- "
-                    buffer.insert(cursor, "\n$indent$prefix")
+                    buffer.insert(cursor, "\n$quote$indent$prefix")
                 }
                 true
             }
 
             state.isStyleAt(styleCheckIndex, MarkupStyle.OrderedList) -> {
                 if (isOrderedPrefixOnly(unindentedLine)) {
-                    buffer.replace(lineStart, lineEnd, "")
+                    buffer.replace(lineStart + lead, lineEnd, "")
                 } else {
                     val item = listPrefix(unindentedLine)
                     val marker = if (item != null && item.ordered) nextNumber(unindentedLine, item) else "2."
-                    buffer.insert(cursor, "\n$indent$marker ")
+                    buffer.insert(cursor, "\n$quote$indent$marker ")
                 }
                 true
             }
 
-            state.isStyleAt(styleCheckIndex, MarkupStyle.Blockquote) -> {
-                if (isBlockquotePrefixOnly(fullLineText)) {
+            state.isStyleAt(lineStart, MarkupStyle.Blockquote) -> {
+                if (isBlockquotePrefixOnly(fullLineText) || (lead > 0 && lead + indentLen == fullLineText.length)) {
+                    // A quote line with nothing on it ends the quote.
                     buffer.replace(lineStart, lineEnd, "")
                 } else {
-                    buffer.insert(cursor, "\n> ")
+                    buffer.insert(cursor, if (lead > 0) "\n$quote" else "\n> ")
                 }
                 true
             }
@@ -382,9 +417,16 @@ internal object BlockStyleManager {
             return !startsStyled
         }
 
+        // A quote holds the lines inside it: a list item or a task item in a quote starts
+        // after the quote's markers, and that is where its marker is put, changed or taken
+        // away. The quote itself is put on and taken off at the start of the line.
+        fun leadOf(lineStart: Int, lineEnd: Int): Int =
+            if (isBlockLine(lineStart)) quoteLeadLength(bufferText, lineStart, lineEnd) else 0
+
         val firstLineEnd = lineEndAt(bufferText, lineStarts.first())
-        val firstLineText = bufferText.substring(lineStarts.first(), firstLineEnd)
-        val firstUnindented = firstLineText.substring(leadingIndentLength(firstLineText))
+        val firstLead = leadOf(lineStarts.first(), firstLineEnd)
+        val firstAfterQuote = bufferText.substring(lineStarts.first() + firstLead, firstLineEnd)
+        val firstUnindented = firstAfterQuote.substring(leadingIndentLength(firstAfterQuote))
 
         val isRemoving = isBlockLine(lineStarts.first()) && when (style) {
             is MarkupStyle.CheckboxUnchecked, is MarkupStyle.CheckboxChecked ->
@@ -394,7 +436,7 @@ internal object BlockStyleManager {
             is MarkupStyle.BulletList -> matchBulletPrefixLength(firstUnindented) > 0 &&
                 matchCheckboxUncheckedPrefixLength(firstUnindented) == 0 &&
                 matchCheckboxCheckedPrefixLength(firstUnindented) == 0
-            is MarkupStyle.Blockquote -> matchBlockquotePrefixLength(firstLineText) > 0
+            is MarkupStyle.Blockquote -> firstLead > 0
             else -> false
         }
 
@@ -411,12 +453,29 @@ internal object BlockStyleManager {
         for (i in lineStarts.indices.reversed()) {
             val lineStart = lineStarts[i]
             val lineEnd = bufferText.indexOf('\n', lineStart).let { if (it == -1) buffer.length else it }
-            val lineText = bufferText.substring(lineStart, lineEnd)
 
+            val marked = isBlockLine(lineStart)
+            val lead = leadOf(lineStart, lineEnd)
+
+            if (style is MarkupStyle.Blockquote) {
+                if (isRemoving) {
+                    if (lead > 0) {
+                        // One quote is taken off: its `>` and the space after it.
+                        val markerLength = if (lineStart + 1 < lineEnd && bufferText[lineStart + 1] == ' ') 2 else 1
+                        buffer.replace(lineStart, lineStart + markerLength, "")
+                        currentSpans = SpanManager.shiftSpans(currentSpans, lineStart, -markerLength)
+                    }
+                } else if (lead == 0) {
+                    buffer.insert(lineStart, prefix)
+                    currentSpans = SpanManager.shiftSpans(currentSpans, lineStart, prefix.length, push = true)
+                }
+                continue
+            }
+
+            val lineText = bufferText.substring(lineStart + lead, lineEnd)
             val leadingIndentLen = leadingIndentLength(lineText)
             val unindentedText = lineText.substring(leadingIndentLen)
 
-            val marked = isBlockLine(lineStart)
             val orderedLen = if (marked) matchOrderedPrefixLength(unindentedText) else 0
             val checkboxLen = if (marked) {
                 maxOf(
@@ -427,25 +486,22 @@ internal object BlockStyleManager {
                 0
             }
             val bulletLen = if (marked) matchBulletPrefixLength(unindentedText) else 0
-            val blockquoteLen = if (marked) matchBlockquotePrefixLength(lineText) else 0
 
             // A task item's prefix is its marker and its checkbox together.
             val existingPrefixLen = when {
                 checkboxLen > 0 -> checkboxLen
                 orderedLen > 0 -> orderedLen
                 bulletLen > 0 -> bulletLen
-                blockquoteLen > 0 -> blockquoteLen
                 else -> 0
             }
 
-            val prefixStart = lineStart + leadingIndentLen
+            val prefixStart = lineStart + lead + leadingIndentLen
 
             if (isRemoving) {
                 val matchTarget = when (style) {
                     is MarkupStyle.CheckboxUnchecked, is MarkupStyle.CheckboxChecked -> checkboxLen > 0
                     is MarkupStyle.OrderedList -> orderedLen > 0
                     is MarkupStyle.BulletList -> bulletLen > 0 && checkboxLen == 0
-                    is MarkupStyle.Blockquote -> blockquoteLen > 0
                     else -> false
                 }
 
@@ -466,7 +522,7 @@ internal object BlockStyleManager {
                 // An item that stays in a bullet list keeps its bullet: another one would
                 // start a new list in the file.
                 val ownBullet = unindentedText.firstOrNull()
-                    ?.takeIf { bulletLen > 0 && (it == '*' || it == '+') && style !is MarkupStyle.Blockquote }
+                    ?.takeIf { bulletLen > 0 && (it == '*' || it == '+') }
                 val actualPrefix = when {
                     style is MarkupStyle.OrderedList -> "1$orderedDelimiter "
                     ownBullet != null -> ownBullet + prefix.substring(1)
@@ -500,22 +556,28 @@ internal object BlockStyleManager {
      * below the line at [lastLineStart], when it has the same indent; `.` when there is none.
      */
     private fun neighbourDelimiter(text: String, firstLineStart: Int, lastLineStart: Int): Char {
-        fun indentOf(lineStart: Int): Int =
-            leadingIndentLength(text, lineStart, lineEndAt(text, lineStart))
+        // A list in a quote is looked at after the quote's markers; a line with other
+        // quote markers is no neighbour.
+        fun leadOf(lineStart: Int): Int = quoteLeadLength(text, lineStart, lineEndAt(text, lineStart))
 
-        fun delimiterAt(lineStart: Int, indent: Int): Char? {
+        fun indentOf(lineStart: Int): Int =
+            leadingIndentLength(text, lineStart + leadOf(lineStart), lineEndAt(text, lineStart))
+
+        fun delimiterAt(lineStart: Int, lead: Int, indent: Int): Char? {
             val lineEnd = lineEndAt(text, lineStart)
-            if (leadingIndentLength(text, lineStart, lineEnd) != indent) return null
-            val item = listPrefix(text, lineStart + indent, lineEnd) ?: return null
-            return if (item.ordered) text[lineStart + indent + item.markerLength - 1] else null
+            if (leadOf(lineStart) != lead) return null
+            val from = lineStart + lead
+            if (leadingIndentLength(text, from, lineEnd) != indent) return null
+            val item = listPrefix(text, from + indent, lineEnd) ?: return null
+            return if (item.ordered) text[from + indent + item.markerLength - 1] else null
         }
 
         if (firstLineStart > 0) {
-            delimiterAt(lineStartAt(text, firstLineStart - 1), indentOf(firstLineStart))?.let { return it }
+            delimiterAt(lineStartAt(text, firstLineStart - 1), leadOf(firstLineStart), indentOf(firstLineStart))?.let { return it }
         }
         val below = lineEndAt(text, lastLineStart) + 1
         if (below <= text.length && below > 0 && text[below - 1] == '\n') {
-            delimiterAt(below, indentOf(lastLineStart))?.let { return it }
+            delimiterAt(below, leadOf(lastLineStart), indentOf(lastLineStart))?.let { return it }
         }
         return '.'
     }
@@ -545,18 +607,22 @@ internal object BlockStyleManager {
         fun isRaw(lineStart: Int, lineEnd: Int) =
             (lineStart < anchor || lineStart > toggledEnd) && raw.any { it.start < lineEnd && it.end > lineStart }
 
+        val anchorStart = lineStartAt(text, anchor.coerceIn(0, text.length))
+        // A list in a quote is the lines that have the quote's markers, looked at after them.
+        val lead = quoteLeadLength(text, anchorStart, lineEndAt(text, anchorStart))
+
         // 2 for a numbered item, 1 for a line of a bullet list nested in the list, else 0.
         fun kind(lineStart: Int): Int {
             val lineEnd = lineEndAt(text, lineStart)
             if (lineStart == lineEnd || isRaw(lineStart, lineEnd)) return 0
-            val line = text.substring(lineStart, lineEnd)
+            if (quoteLeadLength(text, lineStart, lineEnd) != lead) return 0
+            val line = text.substring(lineStart + lead, lineEnd)
             val indent = leadingIndentLength(line)
             val unindented = line.substring(indent)
             if (matchOrderedPrefixLength(unindented) > 0) return 2
             return if (indent > 0 && matchBulletPrefixLength(unindented) > 0) 1 else 0
         }
 
-        val anchorStart = lineStartAt(text, anchor.coerceIn(0, text.length))
         if (kind(anchorStart) == 0) return spans
 
         var first = anchorStart
@@ -580,7 +646,7 @@ internal object BlockStyleManager {
             val lineKind = kind(lineStart)
             if (lineKind == 0) break
             val lineEnd = lineEndAt(text, lineStart)
-            val line = text.substring(lineStart, lineEnd)
+            val line = text.substring(lineStart + lead, lineEnd)
             val indent = leadingIndentLength(line)
             if (lineKind == 1) {
                 counters.keys.removeAll { it >= indent }
@@ -593,7 +659,7 @@ internal object BlockStyleManager {
                 val number = if (previous != null) {
                     previous + 1
                 } else if (freshLeft > 0) {
-                    startNumberAfter(text, lineStart, indent, freshLeft, ::kind)
+                    startNumberAfter(text, lineStart, lead, indent, freshLeft, ::kind)
                 } else {
                     unindented.substring(0, length - 2).toIntOrNull() ?: 1
                 }
@@ -601,7 +667,7 @@ internal object BlockStyleManager {
                 counters[indent] = number
                 delimiters[indent] = delimiter
                 val prefix = "$number$delimiter "
-                if (prefix != unindented.substring(0, length)) items.add(Item(lineStart + indent, length, prefix))
+                if (prefix != unindented.substring(0, length)) items.add(Item(lineStart + lead + indent, length, prefix))
             }
             if (lineEnd >= text.length) break
             lineStart = lineEnd + 1
@@ -623,6 +689,7 @@ internal object BlockStyleManager {
     private fun startNumberAfter(
         text: String,
         lineStart: Int,
+        lead: Int,
         indent: Int,
         fresh: Int,
         kind: (Int) -> Int,
@@ -633,7 +700,7 @@ internal object BlockStyleManager {
             val lineKind = kind(start)
             if (lineKind == 0) return 1
             val lineEnd = lineEndAt(text, start)
-            val line = text.substring(start, lineEnd)
+            val line = text.substring(start + lead, lineEnd)
             val lineIndent = leadingIndentLength(line)
             if (lineKind == 2) {
                 if (skipped >= fresh && lineIndent == indent) {
@@ -661,11 +728,13 @@ internal object BlockStyleManager {
 
         val lineStart = lineStartAt(bufferText, offset)
         val lineEnd = lineEndAt(bufferText, lineStart)
-        val lineText = bufferText.substring(lineStart, lineEnd)
+        // A task item in a quote starts after the quote's markers.
+        val lead = quoteLeadLength(bufferText, lineStart, lineEnd)
+        val lineText = bufferText.substring(lineStart + lead, lineEnd)
 
         val indentLen = leadingIndentLength(lineText)
         val unindented = lineText.substring(indentLen)
-        val prefixStart = lineStart + indentLen
+        val prefixStart = lineStart + lead + indentLen
         val prefix = listPrefix(unindented)
         if (prefix == null || !prefix.hasCheckbox) return false to spans
         val isInPrefix = offset >= lineStart && offset <= prefixStart + prefix.length
@@ -693,23 +762,26 @@ internal object BlockStyleManager {
         var currentSpans = state.spans
         for (start in lineStarts.reversed()) {
             val lineEnd = bufferText.indexOf('\n', start).let { if (it == -1) buffer.length else it }
-            val lineText = bufferText.substring(start, lineEnd)
-            val indentLen = leadingIndentLength(lineText)
+            // In a quote the line is indented after the quote's markers: spaces before
+            // them would make the line something else than a quote.
+            val quoted = currentSpans.any { it.style is MarkupStyle.Blockquote && it.start <= start && it.end > start }
+            val from = start + if (quoted) quoteLeadLength(bufferText, start, lineEnd) else 0
+            val indentLen = leadingIndentLength(bufferText, from, lineEnd)
             // A heading starts its line: spaces before it are not kept by a file.
             val isHeadingLine = currentSpans.any {
-                it.style in StyleSets.allHeadings && it.start == start && it.end > start
+                it.style in StyleSets.allHeadings && it.start == from && it.end > from
             }
             if (isHeadingLine) continue
 
             if (!isShift) {
-                buffer.insert(start, indentString)
-                currentSpans = SpanManager.shiftSpans(currentSpans, start, indentString.length, push = true)
+                buffer.insert(from, indentString)
+                currentSpans = SpanManager.shiftSpans(currentSpans, from, indentString.length, push = true)
                 modified = true
             } else {
                 if (indentLen > 0) {
                     val removeCount = minOf(indentSpaces.coerceAtLeast(1), indentLen)
-                    buffer.replace(start, start + removeCount, "")
-                    currentSpans = SpanManager.shiftSpans(currentSpans, start, -removeCount)
+                    buffer.replace(from, from + removeCount, "")
+                    currentSpans = SpanManager.shiftSpans(currentSpans, from, -removeCount)
                     modified = true
                 }
             }

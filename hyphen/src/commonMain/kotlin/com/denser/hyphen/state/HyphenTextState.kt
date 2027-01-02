@@ -525,15 +525,18 @@ class HyphenTextState internal constructor(
             while (i < text.length && (text[i] == ' ' || text[i] == '\t')) i++
             return i
         }
-        val plain = afterSpaces(lineStart)
+        // A quote holds lines of its own: what comes after its markers is read as a line
+        // would be, so that is where a marker can stand.
+        val plain = afterSpaces(afterQuoteMarkers(text, lineStart, spans))
+        val listed = isListItemAt(plain, lineStart, spans)
         val afterMarker = afterSpaces(MarkdownSerializer.contentStartOfLine(text, lineStart))
         val first = when {
-            // The style starts after what looks like a marker: its text starts there.
-            plain < span.start -> afterMarker
-            // On a list item or a quote line the text starts after the line's own marker.
-            afterMarker != plain && spans.any {
-                BlockStyleManager.isBlockStyle(it.style) && it.start <= lineStart && it.end > lineStart
-            } -> afterMarker
+            // The style starts after what looks like a marker: its text starts there. It
+            // starts no later than the style does: `> [* a](u)` shows `> * a`, and the
+            // star is the link's first character, whatever it looks like after a `>`.
+            plain < span.start -> minOf(afterMarker, span.start)
+            // On a list item the text starts after the item's own marker.
+            afterMarker != plain && listed -> afterMarker
             else -> plain
         }
         if (first < span.start || first >= span.end || first >= text.length) return null
@@ -561,7 +564,9 @@ class HyphenTextState internal constructor(
         if (!opensBeforeItsText(span, text) || span.start < 0 || span.start >= text.length) return null
         val lineStart = BlockStyleManager.lineStartAt(text, span.start)
         val lineEnd = BlockStyleManager.lineEndAt(text, lineStart)
-        val from = lineStart + BlockStyleManager.leadingIndentLength(text, lineStart, lineEnd)
+        // A task item in a quote starts after the quote's markers.
+        val afterQuote = lineStart + BlockStyleManager.quoteLeadLength(text, lineStart, lineEnd)
+        val from = afterQuote + BlockStyleManager.leadingIndentLength(text, afterQuote, lineEnd)
         val item = BlockStyleManager.listPrefix(text, from, lineEnd) ?: return null
         if (!item.hasCheckbox) return null
         val box = from + item.boxStart
@@ -1438,22 +1443,39 @@ class HyphenTextState internal constructor(
     /**
      * Where a heading starts on the line at [lineStart]. A list item can hold a heading,
      * `- ## item`, and there the heading starts after the item's marker: written before
-     * it, `## - item`, the line is a heading and no list item at all.
+     * it, `## - item`, the line is a heading and no list item at all. A quote can hold one
+     * too, `> ## title`, after the quote's markers, and so can a list item in a quote.
      */
     private fun headingStartOfLine(text: CharSequence, lineStart: Int, spans: List<MarkupStyleRange>): Int {
         val contentStart = MarkdownSerializer.contentStartOfLine(text, lineStart)
         if (contentStart == lineStart) return lineStart
-        val inList = spans.any { it.start <= lineStart && it.end > lineStart && isListStyle(it.style) }
-        return if (inList) contentStart else lineStart
+        val afterQuote = afterQuoteMarkers(text, lineStart, spans)
+        var item = afterQuote
+        while (item < text.length && (text[item] == ' ' || text[item] == '\t')) item++
+        return if (isListItemAt(item, lineStart, spans)) contentStart else afterQuote
     }
+
+    /**
+     * Where the line at [lineStart] goes on after its quote markers, when it is drawn as
+     * a quote; [lineStart] itself when it is not.
+     */
+    private fun afterQuoteMarkers(text: CharSequence, lineStart: Int, spans: List<MarkupStyleRange>): Int {
+        val quoted = spans.any { it.style is MarkupStyle.Blockquote && it.start <= lineStart && it.end > lineStart }
+        if (!quoted) return lineStart
+        return lineStart + BlockStyleManager.quoteLeadLength(text, lineStart, BlockStyleManager.lineEndAt(text, lineStart))
+    }
+
+    /**
+     * True when the list marker at [item], the first character after the indent of the
+     * line at [lineStart], is a marker for real: a list style of that line covers it. A
+     * list style left further along the line by an edit that joined two lines is none.
+     */
+    private fun isListItemAt(item: Int, lineStart: Int, spans: List<MarkupStyleRange>): Boolean =
+        spans.any { isListStyle(it.style) && it.start >= lineStart && it.start <= item && it.end > item }
 
     private fun isListStyle(style: MarkupStyle): Boolean =
         style is MarkupStyle.BulletList || style is MarkupStyle.OrderedList ||
             style is MarkupStyle.CheckboxChecked || style is MarkupStyle.CheckboxUnchecked
-
-    /** True when the line at [lineStart] is a quote line, which cannot hold a heading yet. */
-    private fun isQuoteLine(lineStart: Int): Boolean =
-        _spans.any { it.style is MarkupStyle.Blockquote && it.start <= lineStart && it.end > lineStart }
 
     /** True for a link whose text is its own address, which needs no markers to be a link. */
     private fun isBareAddress(span: MarkupStyleRange): Boolean = isBareAddressIn(textFieldState.text, span)
@@ -2836,9 +2858,6 @@ class HyphenTextState internal constructor(
         val (selStart, selEnd) = if (isHeading) {
             val startLine = BlockStyleManager.lineStartAt(text, selection.start)
             val endLine = BlockStyleManager.lineEndAt(text, selection.end)
-            // A heading inside a quote is read as text until quotes can hold blocks, so a
-            // heading put on a quote line would save as a heading that swallowed the quote.
-            if (isQuoteLine(startLine)) return false
             // Nor on a line of nothing but spaces: a file keeps no spaces before a
             // heading's text, so the heading would not open as it is shown.
             if (startLine < endLine && isBlankLine(text, startLine, endLine)) return false
@@ -2884,11 +2903,11 @@ class HyphenTextState internal constructor(
                             while (currentS < span.end) {
                                 val nextNewline = text.indexOf('\n', currentS)
                                 val eIdx = if (nextNewline == -1 || nextNewline >= span.end) span.end else nextNewline
-                                // Each line is a heading of its own: after its list
-                                // marker if it has one, and not at all on a quote line.
+                                // Each line is a heading of its own: after its quote
+                                // markers and its list marker if it has them.
                                 val lineStart = BlockStyleManager.lineStartAt(text, currentS)
                                 val from = maxOf(currentS, headingStartOfLine(text, lineStart, _spans))
-                                if (from < eIdx && !isQuoteLine(lineStart)) {
+                                if (from < eIdx) {
                                     splitSpans.add(span.copy(start = from, end = eIdx))
                                 }
                                 currentS = eIdx + 1
@@ -2980,8 +2999,8 @@ class HyphenTextState internal constructor(
      * raw block is text shown as the file has it: markers written into it would be more of
      * that text, or would end the block, and either way not a style.
      *
-     * A heading is left off any line that lies wholly inside a raw block; any other style
-     * is left off the raw text itself.
+     * A heading is left off a line that is a raw block, and off every line of a raw block
+     * of several lines; any other style is left off the raw text itself.
      */
     private fun keepOutOfRawBlocks(
         spans: List<MarkupStyleRange>,
@@ -2997,11 +3016,27 @@ class HyphenTextState internal constructor(
             val from: Int
             val to: Int
             if (style in StyleSets.allHeadings) {
-                // The lines that lie wholly inside the block, if any.
                 val firstLine = BlockStyleManager.lineStartAt(current, block.start)
-                from = if (firstLine == block.start) firstLine else BlockStyleManager.lineEndAt(current, block.start) + 1
                 val lastLineEnd = BlockStyleManager.lineEndAt(current, block.end)
-                to = if (lastLineEnd == block.end) lastLineEnd else BlockStyleManager.lineStartAt(current, block.end) - 1
+                var severalLines = false
+                for (i in block.start.coerceAtLeast(0) until block.end.coerceAtMost(current.length)) {
+                    if (current[i] == '\n') {
+                        severalLines = true
+                        break
+                    }
+                }
+                if (severalLines) {
+                    // Every line of the block. A heading ends its paragraph at the end of
+                    // its line, so on a line that the block only starts or ends on it
+                    // would cut the block in two: `![[a` and `b]]`, with a heading on the
+                    // first, are no embed in a file.
+                    from = firstLine
+                    to = lastLineEnd
+                } else {
+                    // The line, when the block is all of it.
+                    from = if (firstLine == block.start) firstLine else lastLineEnd
+                    to = if (lastLineEnd == block.end) lastLineEnd else firstLine
+                }
             } else {
                 from = maxOf(block.start, start)
                 to = minOf(block.end, end)

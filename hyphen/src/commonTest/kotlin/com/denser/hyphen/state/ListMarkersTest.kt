@@ -279,8 +279,8 @@ class ListMarkersTest {
     fun aNumberedTaskItemBecomesAParagraphOrABullet() {
         assertEquals("one\n", saved("1. [ ] one\n", "style 0 0 OrderedList"))
         assertEquals("- one\n", saved("1. [ ] one\n", "style 0 0 BulletList"))
-        // A quote takes the place of the whole prefix, as it does for every list item.
-        assertEquals("> one\n", saved("1. [ ] one\n", "style 0 0 Blockquote"))
+        // A quote goes around the item, which keeps its number and its checkbox.
+        assertEquals("> 1. [ ] one\n", saved("1. [ ] one\n", "style 0 0 Blockquote"))
     }
 
     @Test

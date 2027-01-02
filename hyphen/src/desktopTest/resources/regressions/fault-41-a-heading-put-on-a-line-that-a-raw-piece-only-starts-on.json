@@ -1,0 +1,13 @@
+{
+  "id": "fault-41-a-heading-put-on-a-line-that-a-raw-piece-only-starts-on",
+  "foundBy": "a recorded editing case, once a heading could be put on a quote line (batch 4, case 5)",
+  "rule": "MatchesFreshLoad",
+  "kind": "save",
+  "note": "A heading ends its paragraph at the end of its line. Put on the first line of `![[fi` and `le.png]]`, it was saved as `##### a ![[fi` with `le.png]] b` as a paragraph below, which is no embed in any reader, while the editor still showed the two lines as one raw piece. A heading was already left off lines that lie wholly inside a raw block; it is now left off every line of a raw block that has more than one line.",
+  "userReachable": "yes",
+  "source": "a ![[fi\nle.png]] b\n",
+  "expectedSave": "a ![[fi\nle.png]] b\n",
+  "script": [
+    "style 2 2 H5"
+  ]
+}

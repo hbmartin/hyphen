@@ -139,6 +139,33 @@ class ScreenshotTest {
         largeHeight = 600,
     )
 
+    @Test
+    fun quotes() = pictures(
+        name = "quotes",
+        markdown = """
+            > A plain quote
+            > on two lines.
+
+            > ## Heading in a quote
+            >
+            > - bullet one
+            > - bullet two
+            >   - nested
+            >
+            > 1. first
+            > 2. second
+            >
+            > - [ ] open task
+            > - [x] done task
+
+            After the quote.
+        """.trimIndent() + "\n",
+        height = 400,
+        rightToLeft = "> ## כותרת\n> - פריט\n> - [x] נעשה\n> 1. ראשון\n",
+        rightToLeftHeight = 130,
+        largeHeight = 860,
+    )
+
     // ---- the comparison itself --------------------------------------------------------
 
     private fun image(width: Int, height: Int, value: (Int, Int) -> Int) =

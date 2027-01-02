@@ -418,11 +418,8 @@ object MarkdownSerializer {
             }
             var from = pieceStart
             var to = if (cut == -1) end else cut
-            val lineStart = lineStartOf(text, from)
-            if (lines.isBlockLine(lineStart)) {
-                val content = contentStartOfLine(text, lineStart)
-                if (from < content) from = minOf(content, to)
-            }
+            val content = lines.contentStart(text, lineStartOf(text, from))
+            if (from < content) from = minOf(content, to)
             if (touches) {
                 while (from < to && text[from].isWhitespace()) from++
                 while (to > from && text[to - 1].isWhitespace()) to--
@@ -471,6 +468,10 @@ object MarkdownSerializer {
     internal class LineStyles(spans: List<MarkupStyleRange>) {
         private val blockStarts: IntArray
         private val blockReach: IntArray
+        private val quoteStarts: IntArray
+        private val quoteReach: IntArray
+        private val itemStarts: IntArray
+        private val itemReach: IntArray
         private val headingStarts: IntArray
         private val headingReach: IntArray
 
@@ -478,6 +479,12 @@ object MarkdownSerializer {
             val blocks = spans.filter { it.style in StyleSets.allBlock }.sortedBy { it.start }
             blockStarts = IntArray(blocks.size) { blocks[it].start }
             blockReach = reach(blocks)
+            val quotes = blocks.filter { it.style is MarkupStyle.Blockquote }
+            quoteStarts = IntArray(quotes.size) { quotes[it].start }
+            quoteReach = reach(quotes)
+            val items = blocks.filter { it.style !is MarkupStyle.Blockquote }
+            itemStarts = IntArray(items.size) { items[it].start }
+            itemReach = reach(items)
             val headings = spans.filter { it.style in StyleSets.allHeadings }.sortedBy { it.start }
             headingStarts = IntArray(headings.size) { headings[it].start }
             headingReach = reach(headings)
@@ -510,11 +517,31 @@ object MarkdownSerializer {
         /** True when the line starting at [lineStart] is a list item, a checkbox item or a quote. */
         fun isBlockLine(lineStart: Int): Boolean = covers(blockStarts, blockReach, lineStart)
 
+        /**
+         * Where the text of the line starting at [lineStart] starts: after the markers it
+         * has as a quote, a list item or a task item, and at [lineStart] when it is none.
+         *
+         * A quote line holds a list item only where a style says so. `> 1. x` with no
+         * item is the text `1. x` in a quote, which a style can start with: bold, it is
+         * written `> **1. x**`, and no marker of a style goes after the number.
+         */
+        fun contentStart(text: CharSequence, lineStart: Int): Int {
+            if (covers(quoteStarts, quoteReach, lineStart)) {
+                val lineEnd = lineEndOf(text, lineStart)
+                val after = lineStart + BlockStyleManager.quoteLeadLength(text, lineStart, lineEnd)
+                if (after == lineStart) return contentStartOfLine(text, lineStart)
+                val item = after + BlockStyleManager.leadingIndentLength(text, after, lineEnd)
+                return if (item < lineEnd && covers(itemStarts, itemReach, item)) contentStartOfLine(text, lineStart) else after
+            }
+            return if (covers(itemStarts, itemReach, lineStart)) contentStartOfLine(text, lineStart) else lineStart
+        }
+
         private fun isHeadingLine(text: CharSequence, lineStart: Int): Boolean {
             if (headingStarts.isEmpty()) return false
             val lineEnd = lineEndOf(text, lineStart)
-            // A heading covers its line; an empty line cannot be one.
-            return lineStart < lineEnd && covers(headingStarts, headingReach, lineStart)
+            // A heading reaches the end of its line, and starts after the markers of a
+            // quote or a list item when its line has them. An empty line cannot be one.
+            return lineStart < lineEnd && covers(headingStarts, headingReach, lineEnd - 1)
         }
 
         /** True when a style cannot run on across the line end at [newline]. */

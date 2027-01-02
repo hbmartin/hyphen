@@ -422,8 +422,11 @@ internal object JetBrainsMarkdownEngine {
 
             in HEADING_STYLE_BY_TYPE -> {
                 val headingStyle = HEADING_STYLE_BY_TYPE.getValue(type)
-                if (!inBlockQuote) {
-                    handleAtxHeading(node, headingStyle, ctx)
+                // A heading in a quote is a heading where its line is drawn as a quote,
+                // which is where the `>` starts the line. Anywhere else the line is shown
+                // as it is written, hashes and all.
+                if (!inBlockQuote || isHeadingPlaceInQuote(ctx.rawText, node.startOffset)) {
+                    handleAtxHeading(node, headingStyle, ctx, inBlockQuote)
                 } else {
                     node.children.forEach { child ->
                         if (child.type == MarkdownTokenTypes.ATX_CONTENT) {
@@ -607,7 +610,34 @@ internal object JetBrainsMarkdownEngine {
         if (ctx.cursorPosition == end) ctx.closedStyles += MarkupStyle.InlineCode
     }
 
-    private fun handleAtxHeading(node: ASTNode, headingStyle: MarkupStyle, ctx: WalkContext) {
+    /**
+     * True when everything before [offset] on its line is quote markers and the spaces
+     * that go with them, starting with a `>` the editor draws as a quote.
+     */
+    private fun startsAfterQuoteMarkers(text: String, offset: Int): Boolean {
+        val lineStart = BlockStyleManager.lineStartAt(text, offset)
+        val lead = BlockStyleManager.quoteLeadLength(text, lineStart, BlockStyleManager.lineEndAt(text, lineStart))
+        return lead > 0 && lineStart + lead + BlockStyleManager.leadingIndentLength(text, lineStart + lead, offset) == offset
+    }
+
+    /**
+     * True when a heading at [offset] in a quote is where the editor puts one: right after
+     * the quote's markers, or right after the marker of a list item that follows them.
+     * With spaces before its hashes it is shown as it is written.
+     */
+    private fun isHeadingPlaceInQuote(text: String, offset: Int): Boolean {
+        val lineStart = BlockStyleManager.lineStartAt(text, offset)
+        val lineEnd = BlockStyleManager.lineEndAt(text, lineStart)
+        val lead = BlockStyleManager.quoteLeadLength(text, lineStart, lineEnd)
+        if (lead == 0) return false
+        val after = lineStart + lead
+        if (after == offset) return true
+        val item = after + BlockStyleManager.leadingIndentLength(text, after, offset)
+        val prefix = BlockStyleManager.listPrefix(text, item, lineEnd) ?: return false
+        return item + prefix.length == offset
+    }
+
+    private fun handleAtxHeading(node: ASTNode, headingStyle: MarkupStyle, ctx: WalkContext, inBlockQuote: Boolean = false) {
         val start = node.startOffset
         val end = node.endOffset
         val atxHeader = node.children.firstOrNull { it.type == MarkdownTokenTypes.ATX_HEADER } ?: return
@@ -645,7 +675,7 @@ internal object JetBrainsMarkdownEngine {
         val atxContent = node.children.firstOrNull { it.type == MarkdownTokenTypes.ATX_CONTENT }
         if (atxContent != null) {
             pairUnderlineTagsInBlock(atxContent, ctx)
-            walkChildrenInRange(atxContent, ctx, contentStart, effectiveEnd, inBlockQuote = false, parentType = node.type)
+            walkChildrenInRange(atxContent, ctx, contentStart, effectiveEnd, inBlockQuote, parentType = node.type)
         }
     }
 
@@ -903,10 +933,18 @@ internal object JetBrainsMarkdownEngine {
         inBlockQuote: Boolean,
         parentType: IElementType?,
     ) {
-        if (!inBlockQuote) {
-            val lineStart = BlockStyleManager.lineStartAt(ctx.rawText, node.startOffset)
+        // In a quote, an item starts after the quote markers of its line. Only a line the
+        // editor draws as a quote has its items drawn: one that starts with `>`.
+        val inDrawnQuote = inBlockQuote && startsAfterQuoteMarkers(ctx.rawText, node.startOffset)
+        if (!inBlockQuote || inDrawnQuote) {
+            val wholeLineStart = BlockStyleManager.lineStartAt(ctx.rawText, node.startOffset)
             val nextNl = ctx.rawText.indexOf('\n', node.startOffset)
             val firstLineEnd = if (nextNl == -1 || nextNl > node.endOffset) node.endOffset else nextNl
+            val lineStart = if (inDrawnQuote) {
+                wholeLineStart + BlockStyleManager.quoteLeadLength(ctx.rawText, wholeLineStart, firstLineEnd)
+            } else {
+                wholeLineStart
+            }
 
             if (lineStart < firstLineEnd) {
                 matchListLineSpan(
