@@ -34,10 +34,13 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import com.denser.hyphen.state.HyphenTextState
 import com.denser.hyphen.testing.Edit
 import com.denser.hyphen.ui.HyphenBasicTextEditor
+import com.denser.hyphen.ui.pageDown
+import com.denser.hyphen.ui.pageUp
 
 /**
  * The real text field, drawn off screen at the size of a small e-ink page.
@@ -54,9 +57,28 @@ class FieldSession internal constructor(
     /** The text the mounted field holds: the editor's, or the bare field's. */
     val mounted: TextFieldState,
     private val scroll: ScrollState,
+    private val layouts: () -> TextLayoutResult?,
 ) {
     /** How far down the field is scrolled, in pixels. */
     val scrolled: Int get() = scroll.value
+
+    /** The height of the field on screen, in pixels. */
+    val viewport: Int get() = scroll.viewportSize
+
+    /** The layout of the text as the field last drew it. */
+    fun layout(): TextLayoutResult? = layouts()
+
+    /** Turns to the next page, as a page key does. */
+    fun pageDown() {
+        test.runOnUiThread { kotlinx.coroutines.runBlocking { scroll.pageDown(layouts()) } }
+        idle()
+    }
+
+    /** Turns to the page before. */
+    fun pageUp() {
+        test.runOnUiThread { kotlinx.coroutines.runBlocking { scroll.pageUp(layouts()) } }
+        idle()
+    }
 
     /** Scrolls the field down by [pixels], as a drag does. */
     fun scrollBy(pixels: Float) {
@@ -235,10 +257,11 @@ fun <T> withField(
             val state = HyphenTextState(source)
             val plain = TextFieldState(source)
             val scroll = ScrollState(0)
-            setContent { Field(kind, state, plain, tableGrids, scroll) }
+            var layout: TextLayoutResult? = null
+            setContent { Field(kind, state, plain, tableGrids, scroll) { layout = it } }
             onNodeWithTag(FieldSession.TAG).requestFocus()
             waitForIdle()
-            val session = FieldSession(this, state, if (kind == FieldKind.PlainTextField) plain else state.textFieldState, scroll)
+            val session = FieldSession(this, state, if (kind == FieldKind.PlainTextField) plain else state.textFieldState, scroll) { layout }
             result = runCatching { session.block() }
         }
     } catch (t: Throwable) {
@@ -250,7 +273,14 @@ fun <T> withField(
 }
 
 @Composable
-private fun Field(kind: FieldKind, state: HyphenTextState, plain: TextFieldState, tableGrids: Boolean, scroll: ScrollState) {
+private fun Field(
+    kind: FieldKind,
+    state: HyphenTextState,
+    plain: TextFieldState,
+    tableGrids: Boolean,
+    scroll: ScrollState,
+    onLayout: (TextLayoutResult?) -> Unit,
+) {
     val config = remember(tableGrids, kind) {
         if (kind == FieldKind.HyphenEink) {
             HyphenStyleConfig.eink { tables = tables.copy(showGrid = tableGrids) }
@@ -266,12 +296,14 @@ private fun Field(kind: FieldKind, state: HyphenTextState, plain: TextFieldState
                 styleConfig = config,
                 cursorBlink = false,
                 scrollState = scroll,
+                onTextLayout = { onLayout(it()) },
             )
             FieldKind.Hyphen -> HyphenBasicTextEditor(
                 state = state,
                 modifier = Modifier.fillMaxSize().testTag(FieldSession.TAG),
                 styleConfig = config,
                 scrollState = scroll,
+                onTextLayout = { onLayout(it()) },
             )
             FieldKind.HyphenNoCaret -> HyphenBasicTextEditor(
                 state = state,
@@ -279,11 +311,13 @@ private fun Field(kind: FieldKind, state: HyphenTextState, plain: TextFieldState
                 styleConfig = config,
                 cursorBrush = SolidColor(Color.Unspecified),
                 scrollState = scroll,
+                onTextLayout = { onLayout(it()) },
             )
             FieldKind.PlainTextField -> BasicTextField(
                 state = plain,
                 modifier = Modifier.fillMaxSize().testTag(FieldSession.TAG),
                 scrollState = scroll,
+                onTextLayout = { onLayout(it()) },
             )
         }
     }
