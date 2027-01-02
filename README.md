@@ -14,8 +14,8 @@
 
 <p align="center">
   <a href="https://github.com/densermeerkat/hyphen/releases"><img alt="Maven Central" src="https://img.shields.io/maven-central/v/io.github.densermeerkat/hyphen?color=4CAF50&label=Maven%20Central"></a>
-  <a href="https://kotlinlang.org"><img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.3.21-7F52FF?logo=kotlin&logoColor=white"></a>
-  <a href="https://www.jetbrains.com/compose-multiplatform/"><img alt="Compose Multiplatform" src="https://img.shields.io/badge/Compose%20Multiplatform-1.10.1-4285F4?logo=jetpackcompose&logoColor=white"></a>
+  <a href="https://kotlinlang.org"><img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.4.20-7F52FF?logo=kotlin&logoColor=white"></a>
+  <a href="https://www.jetbrains.com/compose-multiplatform/"><img alt="Compose Multiplatform" src="https://img.shields.io/badge/Compose%20Multiplatform-1.13.0-4285F4?logo=jetpackcompose&logoColor=white"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/Platforms-Android%20%7C%20Desktop%20%7C%20Web-orange">
 </p>
 
@@ -42,9 +42,11 @@ Type Markdown syntax directly and watch it convert as you write — no mode swit
 | `**text**` / `__text__` | **Bold**             |
 | `*text*` / `_text_`     | _Italic_             |
 | `<u>text</u>`           | Underline            |
-| `[text](url)` / URL     | [Link](url)          |
+| `[text](url)` / URL / `www.` address / e-mail address | [Link](url) |
+| `[text][label]` with `[label]: url` | Reference link |
+| `text[^1]` with `[^1]: note` | Footnote            |
 | `` `text` ``            | `Inline code`        |
-| `~~text~~`              | ~~Strikethrough~~    |
+| `~~text~~` / `~text~`   | ~~Strikethrough~~    |
 | `==text==`              | Highlight            |
 | `# ` at line start      | Heading 1            |
 | `## ` at line start     | Heading 2            |
@@ -52,14 +54,25 @@ Type Markdown syntax directly and watch it convert as you write — no mode swit
 | `#### ` at line start   | Heading 4            |
 | `##### ` at line start  | Heading 5            |
 | `###### ` at line start | Heading 6            |
-| `- ` at line start      | Bullet list          |
-| `1. ` at line start     | Ordered list         |
-| `> ` at line start      | Blockquote           |
-| `- [ ] ` at line start  | Checkbox (unchecked) |
+| `- ` / `* ` / `+ ` at line start | Bullet list  |
+| `1. ` / `1) ` at line start | Ordered list     |
+| `> ` at line start      | Blockquote, also around list items, task items and headings |
+| `> [!NOTE]` at the start of a quote | Alert (`NOTE`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`) |
+| `- [ ] ` at line start  | Checkbox (unchecked), in any bullet or numbered list |
 | `- [x] ` at line start  | Checkbox (checked)   |
 | `[text](scheme:id)`    | Mention              |
 | ```` ```lang ```` ... ```` ``` ```` | Fenced code block    |
 | `---` / `***` / `___`   | Horizontal rule      |
+| A row of cells over a row of dashes | Table, drawn as a grid |
+
+### 🐙 GitHub and Obsidian Files
+
+What GitHub draws, the editor draws where it stands, and what it does not draw it keeps as written:
+
+- **Tables** are drawn as a grid over their source lines: columns aligned as the row of dashes says, cells with their Markdown read. A grid is not edited in place. The caret steps over it, and the button beside it puts the caret into the table, which shows its source for as long as the caret is in it. A table wider than the page shows the columns that fit, and two buttons page through the rest. `TableStyle(showGrid = false)` keeps every table as source.
+- **Alerts** keep their `[!NOTE]` line, shown as a bold label with an icon. There is no colour in the default look.
+- **Reference links** are underlined where a definition is found for them, and **footnotes** are raised. Both keep their brackets, and definitions stay where they were written.
+- **Kept as source**, shown in the code font and saved unchanged: math (`$…$`, `$$…$$`), YAML front matter, Obsidian wiki-links (`[[Page]]`), embeds (`![[file]]`) and comments (`%%…%%`), images, HTML, headings underlined with `===` or `---`, and indented code.
 
 ### 📋 Zero-Loss Markdown Clipboard
 
@@ -461,6 +474,13 @@ val clipboard = LocalHyphenRawClipboard.current ?: LocalClipboard.current
 | `canUndo` / `canRedo`         | `Boolean`                   | `true` if undo/redo actions are available in the history stack.                            |
 | `activeLinkForEditing`        | `MarkupStyleRange?`         | The link span currently being edited (`private set`; use `editLink(span)` / `dismissLinkEdit()` or `interactions.links.editDialogContent`). |
 | `activeSpanInteraction`       | `SpanInteractionRequest?`   | The span currently showing an active overlay, or opened via `openSpanInteraction(...)`.    |
+| `alerts`                      | `List<AlertRange>`          | The GitHub alerts in the text: their type, their lines and where the `[!NOTE]` marker stands. |
+| `tables`                      | `List<TableRange>`          | The tables in the text, each taken apart as a `MarkdownTable` (header, alignments, rows, cells). |
+| `referenceLinks`              | `List<ReferenceLinkRange>`  | The reference links that have a definition, with the address each one leads to. |
+| `footnotes`                   | `List<FootnoteRange>`       | Footnote references and the labels of their definitions, numbered by first use. |
+| `noteReferences`              | `NoteReferences`            | Link definitions and footnotes of the rest of the note, when this state holds one section of it (see `HyphenDocument.shareReferences()`). |
+| `footnoteCounterpart(offset)` | `Int?`                      | From a footnote reference the place of its definition, and from a definition the place of its first reference. |
+| `moveCaretTo(offset)`         | `Unit`                      | Puts the caret at a place in the text. Into a table, it shows that table's source. |
 | `isFocused`                   | `Boolean`                   | Whether the text field currently has input focus.                                          |
 | `triggerConfigs`              | `List<TriggerConfig>`       | Active autocomplete trigger configurations (e.g. `@` or `#`).                              |
 | `activeTrigger`               | `TriggerState?`             | The current active trigger being typed by the user, if any.                                |
@@ -536,6 +556,8 @@ document.undo()                   // one undo order for the whole note
 val markdown = document.toMarkdown()
 ```
 
+Link definitions and footnotes count for the whole note, whichever section they are written in: call `document.shareReferences()` after loading and after an edit that changes one, and each section's editor draws its reference links and footnotes with them.
+
 This is the part that needs no screen. Moving the caret from one section's field to the next, and the rest of what a full editor needs on top, is not built yet: see [docs/section-layer-design.md](docs/section-layer-design.md).
 
 ### Queries & Stats Extensions (`HyphenTextState`)
@@ -567,6 +589,9 @@ Hyphen ships adaptive light/dark presets (`HyphenStyleConfig.system()`, `.light(
 | `link` | `SpanStyle` | Default link text style (color + underline) |
 | `mentions` | `MentionStyles` | `default`, `defaultPill`, `byScheme`, `pillsByScheme` |
 | `indentSpaces` | `Int` | Spaces inserted/removed per `Tab` / `Shift+Tab` indent step (default `2`) |
+| `alerts` | `AlertStyles` | `default`, `byType` (an `AlertStyle` for each `AlertType`: `labelStyle`, `iconColor`, `barColor`, `barWidth`, `backgroundColor`), `showIcons` |
+| `footnotes` | `FootnoteStyle` | `reference` (raised and small by default), `definitionLabel` (bold by default) |
+| `tables` | `TableStyle` | `showGrid`, `lineColor`, `lineWidth`, `headerStyle`, `cellPadding`, `maxColumnWidthFraction`, `controlColor`, `labels` (what the three buttons are called, for screen readers) |
 
 Defaults include rounded pills for inline code and highlight (mention pills are opt-in via `mentions.defaultPill` / `mentions.pillsByScheme`), full-width rounded code cards with auto-hidden closed fences, a language dropdown (`state.updateCodeFenceLanguage(...)`) and `Copy` button, pluggable `CodeHighlighter` support, and GitHub-style blockquote bars.
 
@@ -603,10 +628,16 @@ Build a `HyphenInteractions` via constructor or `hyphenInteractions { ... }` DSL
 - **`HyphenLinkScope`**: adds `url`, `follow()`, `edit()`, `update(newText, newUrl)`, `unlink()`, and `copyUrl()`.
 - **`HyphenMentionScope`**: adds `id`, `scheme`, `originalDisplay`, `replaceMention(newDisplay, newScheme, newId)`, and `copyId()`.
 - **`HyphenInlineCodeScope`**: adds `code` and `copyCode()`.
-- **`HyphenPassthroughScope`**: adds `kind: PassthroughKind` and `copyRaw()`.
+- **`HyphenPassthroughScope`**: adds `kind: PassthroughKind` (`CodeFence`, `Table`, `Image`, `BadgeLink`, `HorizontalRule`, `HtmlBlock`, `ReferenceLink` for a definition, `Reference`, `Footnote`, `FrontMatter`, `WikiLink`, `Embed`, `Comment`, `Other`) and `copyRaw()`; for a reference link `referenceUrl` and `followReference()`; for a footnote `footnoteCounterpart` and `jumpToFootnote()`.
 - **`HyphenGenericSpanScope`**: covers remaining formatting/heading spans via `other` or `onEvent`.
 
-Only `links` are active out of the box; `mentions`, `inlineCode`, `passthrough`, and `other` stay passive until you register a handler or `onEvent`.
+Only `links` are active out of the box; `mentions`, `inlineCode`, `passthrough`, and `other` stay passive until you register a handler or `onEvent`. A tap on a reference link or a footnote therefore does nothing until you say what it does:
+
+```kotlin
+interactions = hyphenInteractions {
+    passthrough = passthrough.copy(onTap = { scope -> scope.followReference() || scope.jumpToFootnote() })
+}
+```
 
 Use `HyphenLinkActions(scope, onDismiss = ...)` to embed the built-in link actions inside a `HyphenSpanPopover`, a Material 3 `ModalBottomSheet`, or a custom dialog, and `HyphenSpanPopover(onDismiss, focusable)` for scroll-tracked, span-anchored popovers.
 
