@@ -145,6 +145,12 @@ Files whose exact bytes matter (line endings, a byte order mark, control charact
 
 `./gradlew :hyphen:desktopTest --tests '*describeWhatIsDrawn*'` writes what is drawn today for every fixture to `hyphen/build/reports/hyphen/fixtures-drawn.txt`.
 
+### Drawn, or source on purpose
+
+`DisplayClassTest` looks at every stretch that is kept as source in the compatibility document's 30 sections and in every fixture, and sorts it: drawn (a code card, a table grid, a rule, a reference link, a footnote mark, an alert label), or source on purpose with the reason (an image, HTML, math, front matter, a wiki-link, an embed, a comment, an underlined heading, indented code, a block nested in a list or quote, bracketed text without a definition, a link definition). A stretch that is neither fails the test. The lists are written to `display-tier-c.txt` and `display-tier-d.txt`.
+
+`TableGridFieldTest` drives the real field over tables: the arrow keys step over a grid, a click on a grid moves no caret, the button shows the source, a wide table is paged by column, and with grids turned off a table is source.
+
 ## Saved failures
 
 A failure found by any random test is reduced and kept as a JSON file in `hyphen/src/desktopTest/resources/regressions/`:
@@ -240,7 +246,7 @@ PIT changes the compiled library one small step at a time and reports the change
 ./gradlew :hyphen:mutationTest -Pmutation.tests=unit '-Pmutation.classes=com.denser.hyphen.state.SpanManager*'
 ```
 
-It covers `markdown`, `state` and `document`. Of the tests for notes in sections only the unit tests take part: the model test is random and the corpus test reads every input. Left out by name are the mention scanners and the mention functions of the state, which the e-ink editor does not use, and the Compose function that only remembers a state. The report is `hyphen/build/reports/pitest/index.html`. The aim is 80% per file. Some changes are in code the Kotlin compiler adds, so survivors are read, not chased to zero.
+It covers `markdown`, `state` and `document`. Of the tests for notes in sections only the unit tests take part: the model test is random and the corpus test reads every input. Left out by name are the mention scanners and the mention functions of the state, which the e-ink editor does not use, and the Compose function that only remembers a state. The report is `hyphen/build/reports/pitest/index.html`. The aim is 80% per file. Some changes are in code the Kotlin compiler adds, so survivors are read, not chased to zero. Also left out are the stand-alone copies of four inline functions (`forEachPiece`, `forEachTextCharIn`, `readMarkdown`, `besideDollarsOf`): Kotlin callers run the copy inlined into them, which is changed and checked there, so no test can notice a change to the other.
 
 Which tests get to notice a change:
 
@@ -291,13 +297,28 @@ Times one keystroke in the real field at 10, 50 and 150 KB for styled, list-heav
 ./gradlew :hyphen:keystrokeBench -Pbench.baseline=/path/to/keystroke-bench.tsv
 ```
 
-`RedrawCountTest` counts frames whose pixels change, stepping time by hand. An idle editor must not change, and one key should change the screen once. It runs on every pull request because the count is exact.
+`RedrawCountTest` counts frames whose pixels change, stepping time by hand. An idle editor must not change, and one key should change the screen once. It runs on every pull request because the count is exact. With the field's own blinking cursor the count is 6 in three seconds, idle or typing; those two lines are in `known-failures/redraw.tsv` as accepted, because an e-ink screen turns the blinking off. With `cursorBlink = false` the counts are 0 and 1, a tap on a plain checkbox is 1 (16 with the default one), and a page turn is 1 (`PagingFieldTest`).
+
+## For an e-ink screen
+
+| Test | What it checks | Runs |
+| --- | --- | --- |
+| `EinkStyleTest` | The e-ink styles name no colour and fill nothing with grey; the checkbox is plain and does not animate | every pull request, also on Android |
+| `SteadyCaretFieldTest` | The steady cursor stands where the blinking one does, is as tall as its line, is gone for a selection or without focus, and follows typing and scrolling | every pull request |
+| `ScreenshotTest.einkStyles` | Pictures of the e-ink styles at 100% and 200% text and right to left; under 6% of pixels are mid-grey | every pull request |
+| `HyphenPagingTest` | Page turns over lines of known heights: no line cut or skipped, a line taller than the page, the last page, the way back | every pull request, also on Android |
+| `PagingFieldTest` | The same in the real field with a note of several pages | every pull request |
+| `EditsFlowTest` | One signal for each change of text or style, none for a caret that moves | every pull request |
+| `InterruptedSaveTest`, `NoteFileTest` (`:sample:files`) | A save stopped before each of its steps leaves a whole old or whole new file; files changed by another program; exact bytes | every pull request |
+| `EinkNoteTest`, `EinkSessionTest` (`:sample:android`) | Real files opened and saved through the editor and the save guard; the order of two saves; the status line | every pull request |
+
+`:benchmark` times a keystroke in the sample's e-ink screen on a device. It is built on every pull request and run by hand: see `docs/app-integration-guide.md`.
 
 ## What runs when
 
 | When | What |
 | --- | --- |
-| Every pull request (`.github/workflows/checks.yml`) | Desktop tests; Android unit tests; JS, Wasm and sample builds |
+| Every pull request (`.github/workflows/checks.yml`) | Desktop tests; Android unit tests of the library and the sample; JS, Wasm and sample builds; the samples' own tests; the device benchmark's build |
 | By hand (`fuzz.yml`, `bench.yml`, `mutation.yml`) | Fuzzing, keystroke times, mutation testing, tiers G and H at full size |
 
 ## Reports
@@ -320,5 +341,5 @@ Everything a run learned is under `hyphen/build/reports/hyphen/`:
 ## Not covered yet
 
 - **Android keyboards.** Composing text, autocorrect and swipe typing are imitated by the `ime` edit, not run on a device.
-- **Pictures of every feature.** Lists and task lists have stored pictures. Each further feature gets its own when it is drawn.
-- **The device.** Nothing here runs on an e-ink screen.
+- **Pictures of every feature.** Stored pictures exist for lists, task lists, quotes, alerts, addresses, reference links and footnotes, raw pieces, math, struck text, code highlighting, tables (grid, paged, source) and the e-ink styles. Headings and inline styles alone have none.
+- **The device.** Nothing here runs on an e-ink screen. The e-ink screen of the sample is compiled and its parts without Android in them are tested; the screen itself has not been run.

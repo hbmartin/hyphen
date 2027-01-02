@@ -267,6 +267,20 @@ HyphenBasicTextEditor(
 
 With these, an editor that is left alone does not change the screen at all, one typed character changes it once, and so does a tap on a checkbox. The styles underline links, draw an outline around inline code and highlighted text, a border around a code block and a bar beside a quote, and draw a checkbox as a plain square with a tick. `eink(ink = Color.White)` draws on a dark page, and the usual overrides apply: `HyphenStyleConfig.eink { code = code.copy(showCopyButton = true) }`.
 
+Scrolling redraws the page many times on its way; turning a page redraws it once. `HyphenPaging` works out where the next and the previous page start from the text's own layout, so that no line is cut at the top of a page and none is skipped:
+
+```kotlin
+var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+val scroll = rememberScrollState()
+
+HyphenBasicTextEditor(state, scrollState = scroll, onTextLayout = { layout = it() }, cursorBlink = false)
+
+// on the page-down key or button
+scope.launch { scroll.pageDown(layout) }
+```
+
+The Android sample has a whole screen built this way (`EinkEditorActivity`, "Hyphen E-ink" in the launcher), with a save that is checked and written safely. [docs/app-integration-guide.md](docs/app-integration-guide.md) describes what an app has to do around the library.
+
 ### Programmatic control
 
 ```kotlin
@@ -527,6 +541,7 @@ val clipboard = LocalHyphenRawClipboard.current ?: LocalClipboard.current
 | `setMarkdown(markdown)`       | `Unit`                      | Replaces all content programmatically, parses it, and resets history.                      |
 | `setMarkdownAsync(markdown)`  | `Unit` (suspend)            | Same as `setMarkdown`, but runs heavy parsing on `Dispatchers.Default` for large files.    |
 | `markdownFlow`                | `Flow<String>`              | Emits the serialized Markdown string on every text or formatting change.                   |
+| `editsFlow`                   | `Flow<Unit>`                | Emits once for each change of text or formatting and serializes nothing. The signal to save by: wait for a pause, then call `toMarkdown()` once. |
 
 Span helpers: `textOf(span)`, `markdownOf(span)`, `removeSpan(span)`, `editLink(span)`, `dismissLinkEdit()`, `openSpanInteraction(...)`, `dismissSpanInteraction()`, `replaceSpanText(span, replacement, keepStyle)`, and `replaceMention(span, newDisplay, newScheme, newId)`.
 
