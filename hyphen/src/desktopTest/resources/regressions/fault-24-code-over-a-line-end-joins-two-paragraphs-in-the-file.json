@@ -1,0 +1,13 @@
+{
+  "id": "fault-24-code-over-a-line-end-joins-two-paragraphs-in-the-file",
+  "foundBy": "section model test, seed 8, reduced by hand",
+  "rule": "ExpectedSave",
+  "kind": "text",
+  "note": "A line was selected together with its line end and made code. The closing backtick was written after the line end, on the empty line below: `` `ex\\n`\\nab ``. The editor reads that back as it shows it, but the empty line between the two paragraphs is gone from the file, and any other program reads one paragraph.",
+  "userReachable": "yes",
+  "source": "ex\n\nab\n",
+  "expectedSave": "`ex`\n\nab\n",
+  "script": [
+    "style 0 3 InlineCode"
+  ]
+}

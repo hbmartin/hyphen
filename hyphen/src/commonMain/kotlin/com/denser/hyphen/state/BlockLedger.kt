@@ -135,8 +135,11 @@ internal class BlockLedger private constructor(
             position = end
             val touched = if (prefix == oldEnd) {
                 // Text was only added. Added at the seam of two blocks, it belongs to the
-                // block that follows; added at the very end, to the last block.
-                (start <= prefix && prefix < end) || (prefix == old.length && index == blocks.lastIndex)
+                // block that follows. Added at the very end, it belongs to the last block,
+                // unless that one ends with an empty line: then it is a block of its own,
+                // as it would be with another block after it.
+                (start <= prefix && prefix < end) ||
+                    (prefix == old.length && index == blocks.lastIndex && !old.endsWith("\n\n"))
             } else {
                 start < oldEnd && end > prefix
             }
@@ -192,7 +195,8 @@ internal class BlockLedger private constructor(
      *
      * A block that is untouched is written from the file's characters. Every other block
      * is written by [writeRun], called with the block's start and end in [text], and given
-     * the file's line ending. Blocks that a style runs across are written as one.
+     * the file's line ending. Blocks that a style runs across are written as one, and a
+     * stretch of edited blocks is written in the parts its [Seams] divide it into.
      *
      * @param rewriteAll Write every block with [writeRun], as if all had been edited.
      * @param onPiece Told about each piece as it is written: the part of [text] it covers
@@ -208,12 +212,19 @@ internal class BlockLedger private constructor(
         val out = StringBuilder(text.length + 16)
         if (format.byteOrderMark) out.append(FileFormat.BYTE_ORDER_MARK)
 
+        val sorted = inSavingOrder(spans)
+
+        // A stretch of edited text is written paragraph by paragraph: each part between
+        // two seams on its own. How one paragraph has to be written then never changes
+        // how the next one is.
         fun flush(start: Int, end: Int) {
             if (start >= end) return
-            val written = writeRun(start, end)
-            val from = out.length
-            out.append(withLineEndings(written))
-            onPiece?.invoke(start, end, from, out.length)
+            var pieceStart = start
+            for (seam in Seams.between(text, sorted, start, end)) {
+                flushPiece(out, pieceStart, seam, writeRun, onPiece)
+                pieceStart = seam
+            }
+            flushPiece(out, pieceStart, end, writeRun, onPiece)
         }
 
         if (text.length != this.text.length || blocks.isEmpty()) {
@@ -221,7 +232,6 @@ internal class BlockLedger private constructor(
             return out.toString()
         }
 
-        val sorted = inSavingOrder(spans)
         var next = 0
         var reach = 0
         var runStart = -1
@@ -253,6 +263,19 @@ internal class BlockLedger private constructor(
         }
         if (runStart != -1) flush(runStart, position)
         return out.toString()
+    }
+
+    private fun flushPiece(
+        out: StringBuilder,
+        start: Int,
+        end: Int,
+        writeRun: (start: Int, end: Int) -> String,
+        onPiece: ((start: Int, end: Int, writtenStart: Int, writtenEnd: Int) -> Unit)?,
+    ) {
+        val written = writeRun(start, end)
+        val from = out.length
+        out.append(withLineEndings(written))
+        onPiece?.invoke(start, end, from, out.length)
     }
 
     /** [written], which has `\n` line endings, with the file's line ending. */
@@ -293,6 +316,38 @@ internal class BlockLedger private constructor(
     /** How many blocks are still written from the file's characters, for tests and reports. */
     val keptCount: Int get() = blocks.count { it is KeptBlock }
 
+    /**
+     * The ledgers of the text before [offset] and of the text from it on, or `null` when
+     * [offset] lies inside a block of the file: that block could then no longer be
+     * written from the file's characters.
+     */
+    fun splitAt(offset: Int): Pair<BlockLedger, BlockLedger>? {
+        if (offset < 0 || offset > text.length) return null
+        val first = ArrayList<LedgerBlock>()
+        val second = ArrayList<LedgerBlock>()
+        var position = 0
+        for (block in blocks) {
+            val start = position
+            val end = position + block.length
+            position = end
+            when {
+                end <= offset -> first.add(block)
+                start >= offset -> second.add(block)
+                block is EditedBlock -> {
+                    first.add(EditedBlock(offset - start))
+                    second.add(EditedBlock(end - offset))
+                }
+                else -> return null
+            }
+        }
+        return BlockLedger(first, text.substring(0, offset), format) to
+            BlockLedger(second, text.substring(offset), format.copy(byteOrderMark = false))
+    }
+
+    /** The ledger of this text followed by the text of [next]. */
+    fun followedBy(next: BlockLedger): BlockLedger =
+        BlockLedger(blocks + next.blocks, text + next.text, format)
+
     companion object {
 
         /** A ledger for text that did not come from a file: all of it is saved from the editor. */
@@ -310,6 +365,8 @@ internal class BlockLedger private constructor(
          * @param deletions The ranges of [normalized] that reading removed, in order.
          * @param cleanText The text the editor shows.
          * @param spans The styles the editor holds for [cleanText].
+         * @param knownFormat The format of the file that [source] is a part of, when it is
+         * one section of a longer note. Left out, the format is read from [source].
          */
         fun load(
             source: String,
@@ -318,8 +375,9 @@ internal class BlockLedger private constructor(
             deletions: List<IntRange>,
             cleanText: String,
             spans: List<MarkupStyleRange>,
+            knownFormat: FileFormat? = null,
         ): BlockLedger {
-            val format = FileFormat.of(source)
+            val format = knownFormat ?: FileFormat.of(source)
             if (cleanText.isEmpty() || normalized.isEmpty()) return edited(cleanText, format)
 
             val sourceLines = lineStarts(source, if (format.byteOrderMark) 1 else 0)

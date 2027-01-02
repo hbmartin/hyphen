@@ -1,0 +1,12 @@
+{
+  "id": "fault-25-a-replacement-across-a-line-end-leaves-a-table-stale",
+  "foundBy": "section model test, seed 14, reduced by hand",
+  "rule": "RawBlocksCurrent",
+  "kind": "stale-raw-block",
+  "note": "The last `|` of a table and the line end after it were selected and replaced with two line ends. The editor works out what changed from the caret and the change in length; the length did not change, so it read only the caret's line again, and the table kept the source it had before.",
+  "userReachable": "yes",
+  "source": "| a | b |\n| :-- | --: |\n| c | y |\n\nz",
+  "script": [
+    "replace 32 34 \"\\n\\n\""
+  ]
+}

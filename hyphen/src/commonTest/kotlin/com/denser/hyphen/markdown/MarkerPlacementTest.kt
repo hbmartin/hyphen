@@ -147,7 +147,17 @@ class MarkerPlacementTest {
         assertEquals("*it *", saveAsStyled("it ", span(MarkupStyle.Italic, 0, 3)))
         assertEquals("**one\n\ntwo**", saveAsStyled("one\n\ntwo", span(MarkupStyle.Bold, 0, 8)))
         // A code span the file wrote with line ends inside it is kept whole that way.
-        assertEquals("`\nfoo\n`", saveAsStyled("\nfoo\n", span(MarkupStyle.InlineCode, 0, 5)))
+        assertEquals("`\nfoo\n`", saveAsStyled("\nfoo\n", span(MarkupStyle.InlineCode, 0, 5, SpanOrigin("`", "`"))))
+    }
+
+    @Test
+    fun aStyleMadeInTheEditorIsNeverWrittenAroundALineEnd() {
+        // The closing marker on the empty line below would make one paragraph of two.
+        assertEquals("<u>ex</u>\n\nab", saveAsStyled("ex\n\nab", span(MarkupStyle.Underline, 0, 3)))
+        assertEquals("`ex`\n\nab", saveAsStyled("ex\n\nab", span(MarkupStyle.InlineCode, 0, 3)))
+        assertEquals("ab\n\n<u>ex</u>", saveAsStyled("ab\n\nex", span(MarkupStyle.Underline, 3, 6)))
+        assertEquals("<u>ex</u>\n\nab", save("ex\n\nab", span(MarkupStyle.Underline, 0, 3)))
+        assertEquals("**ex**\n\nab", save("ex\n\nab", span(MarkupStyle.Bold, 0, 3)))
     }
 
     @Test

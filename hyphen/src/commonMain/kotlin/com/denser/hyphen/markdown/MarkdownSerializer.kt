@@ -193,7 +193,7 @@ object MarkdownSerializer {
             val safeSpanEnd = span.end.coerceIn(safeSpanStart, text.length)
             if (span.style is MarkupStyle.Escaped) {
                 for (at in safeSpanStart until safeSpanEnd) {
-                    if (alsoEscape == null || alsoEscape.binarySearch(at) < 0) escape(at)
+                    if (alsoEscape == null || !alsoEscape.holdsSorted(at)) escape(at)
                 }
                 continue
             }
@@ -205,7 +205,13 @@ object MarkdownSerializer {
 
             /** Adds the markers of the part of the span from [from] to [to]. */
             fun place(from: Int, to: Int, whole: Boolean) {
-                if (placement == Placement.AsStyled || !needsPieces(span.style, text, from, to)) {
+                // The markers of a style made in the editor are never written around a line
+                // end at either edge of it: `<u>line\n</u>` puts the closing tag on the
+                // line below, and if that line was empty the two paragraphs are one in the
+                // file. A style read from a file that had it so keeps its place.
+                val asStyled = placement == Placement.AsStyled &&
+                    (span.origin != null || !hasLineEndAtAnEdge(span.style, text, from, to))
+                if (asStyled || !needsPieces(span.style, text, from, to)) {
                     val markers = markersFor(span, text, from, to, choice) ?: return
                     val at = if (whole) span.start else from
                     val until = if (whole) span.end else to
@@ -358,6 +364,14 @@ object MarkdownSerializer {
     /** Styles whose markers must touch the text: `**bold **` is not read as bold. */
     private fun mustTouchText(style: MarkupStyle): Boolean = style in StyleSets.nestable
 
+    /**
+     * True when the text of a style that is [isCutIntoPieces] has a line end as its first
+     * or last character. Such a style keeps the record of its markers even when they are
+     * the editor's own: the record says the file had them around the line end.
+     */
+    internal fun hasLineEndAtAnEdge(style: MarkupStyle, text: CharSequence, start: Int, end: Int): Boolean =
+        start < end && isCutIntoPieces(style) && (text[start] == '\n' || text[end - 1] == '\n')
+
     /** True when the markers of [style] may have to go elsewhere than at [start] and [end]. */
     private fun needsPieces(style: MarkupStyle, text: CharSequence, start: Int, end: Int): Boolean {
         if (start >= end || !isCutIntoPieces(style)) return false
@@ -376,7 +390,8 @@ object MarkdownSerializer {
      * line, before a line that is a list item or a quote, and before and after a heading.
      * With [everyLine] it is cut at every line end. A stretch that starts on a line's list
      * or quote marker starts after it, and for a style whose markers must touch the text,
-     * spaces at either end are left outside. A stretch with nothing left is not reported.
+     * spaces at either end are left outside. Line ends at either end are left outside for
+     * every style. A stretch with nothing left is not reported.
      */
     private inline fun forEachPiece(
         style: MarkupStyle,
@@ -409,6 +424,10 @@ object MarkdownSerializer {
             if (touches) {
                 while (from < to && text[from].isWhitespace()) from++
                 while (to > from && text[to - 1].isWhitespace()) to--
+            } else {
+                // Any style's markers stay on the lines of its text.
+                while (from < to && text[from] == '\n') from++
+                while (to > from && text[to - 1] == '\n') to--
             }
             if (from < to) use(from, to)
             if (cut == -1) break
@@ -507,6 +526,19 @@ object MarkdownSerializer {
         }
     }
 
+    /** True when this array, which is in rising order, holds [value]. */
+    private fun IntArray.holdsSorted(value: Int): Boolean {
+        var low = 0
+        var high = size - 1
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            val found = this[mid]
+            if (found == value) return true
+            if (found < value) low = mid + 1 else high = mid - 1
+        }
+        return false
+    }
+
     private fun isBlank(text: CharSequence, start: Int, end: Int): Boolean {
         for (i in start until end) if (!text[i].isWhitespace()) return false
         return true
@@ -586,7 +618,7 @@ object MarkdownSerializer {
         val start = span.start.coerceIn(0, text.length)
         val end = span.end.coerceIn(start, text.length)
         val keeps = originFits(span.style, origin, text, start, end) &&
-            origin != defaultMarkers(span.style, text, start, end)
+            (origin != defaultMarkers(span.style, text, start, end) || hasLineEndAtAnEdge(span.style, text, start, end))
         return if (keeps) span else span.copy(origin = null)
     }
 

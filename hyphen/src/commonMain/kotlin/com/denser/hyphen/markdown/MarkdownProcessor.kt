@@ -73,6 +73,19 @@ internal object MarkdownProcessor {
             return false
         }
 
+        /** True when the character at [place] came from an escape and is no marker. */
+        fun isShielded(place: Int): Boolean {
+            var low = 0
+            var high = shielded.size - 1
+            while (low <= high) {
+                val mid = (low + high) ushr 1
+                val value = shielded[mid]
+                if (value == place) return true
+                if (value < place) low = mid + 1 else high = mid - 1
+            }
+            return false
+        }
+
         /** True when a backslash can be an escape somewhere. */
         val readsSomewhere: Boolean get() = read || source.isNotEmpty()
 
@@ -116,6 +129,9 @@ internal object MarkdownProcessor {
     /** True for the characters a backslash can escape: ASCII punctuation. */
     fun isEscapable(c: Char): Boolean =
         c in '!'..'/' || c in ':'..'@' || c in '['..'`' || c in '{'..'~'
+
+    /** Where [text] can be cut between two top-level blocks, found without reading the text inside them. */
+    fun cutPlaces(text: String): List<Int> = JetBrainsMarkdownEngine.cutPlaces(text)
 
     fun process(
         rawText: String,

@@ -176,8 +176,11 @@ internal object JetBrainsMarkdownEngine {
             val insideSameStyle = span.style in NESTABLE_STYLES && (reach[span.style] ?: -1) >= span.end
             if (span.style in NESTABLE_STYLES) reach[span.style] = maxOf(reach[span.style] ?: -1, span.end)
             // The editor's own markers need no record: a span without one is saved with them.
+            // But without one they are never written around a line end, so a style that
+            // starts or ends with a line end keeps its record.
             val isDefault = !insideSameStyle &&
-                origin == MarkdownSerializer.defaultMarkers(span.style, cleanText, cleanStart, cleanEnd)
+                origin == MarkdownSerializer.defaultMarkers(span.style, cleanText, cleanStart, cleanEnd) &&
+                !MarkdownSerializer.hasLineEndAtAnEdge(span.style, cleanText, cleanStart, cleanEnd)
             span.copy(start = cleanStart, end = cleanEnd, origin = if (isDefault) null else origin)
         }
         val cleanCursor = deletionMapper.map(cursorPosition, cleanText.length)
@@ -253,6 +256,67 @@ internal object JetBrainsMarkdownEngine {
             }
         }
         ctx.tooDeep = false
+    }
+
+    /**
+     * Where [text] can be cut between two top-level blocks: the start of every block but
+     * the first, left out where the block before it ends in a block that is still open.
+     * Only the blocks are read, not the text inside them, which takes a fraction of the
+     * time of reading the file.
+     *
+     * A code fence inside a list item that is never closed ends where the item ends. Read
+     * on its own it would go on to the end of the text, so the text after such a block is
+     * not offered as a place to cut.
+     */
+    fun cutPlaces(text: String): List<Int> {
+        if (text.isEmpty()) return emptyList()
+        val root = parser.parse(MarkdownElementTypes.MARKDOWN_FILE, normalizeMarkdownInput(text), parseInlines = false)
+        val places = ArrayList<Int>()
+        var previous: ASTNode? = null
+        for (child in root.children) {
+            val type = child.type
+            if (type == MarkdownTokenTypes.EOL || type == MarkdownTokenTypes.WHITE_SPACE) continue
+            if (child.startOffset >= child.endOffset) continue
+            val before = previous
+            if (before != null && !endsInOpenBlock(before, text)) places.add(child.startOffset)
+            previous = child
+        }
+        return places
+    }
+
+    private fun endsInOpenBlock(block: ASTNode, text: String): Boolean {
+        var node = block
+        var depth = 0
+        while (depth++ < MAX_NESTING * 2) {
+            when (node.type) {
+                // A quote ends at the first empty line, and whatever is open inside it with it.
+                MarkdownElementTypes.BLOCK_QUOTE -> return false
+                MarkdownElementTypes.CODE_FENCE -> return node.children.none { it.type == MarkdownTokenTypes.CODE_FENCE_END }
+                MarkdownElementTypes.HTML_BLOCK -> return isOpenHtml(text.substring(node.startOffset, node.endOffset))
+            }
+            node = node.children.lastOrNull {
+                it.type != MarkdownTokenTypes.EOL && it.type != MarkdownTokenTypes.WHITE_SPACE && it.startOffset < it.endOffset
+            } ?: return false
+        }
+        return true
+    }
+
+    /** True for an HTML block of a kind that an empty line does not end, with its end missing. */
+    private fun isOpenHtml(html: String): Boolean {
+        val lower = html.trimStart().lowercase()
+        fun opens(tag: String): Boolean =
+            lower.startsWith("<$tag") && (lower.length == tag.length + 1 || !lower[tag.length + 1].isLetterOrDigit())
+        return when {
+            lower.startsWith("<!--") -> "-->" !in lower
+            lower.startsWith("<?") -> "?>" !in lower
+            lower.startsWith("<![cdata[") -> "]]>" !in lower
+            lower.startsWith("<!") -> '>' !in lower
+            opens("script") -> "</script>" !in lower
+            opens("pre") -> "</pre>" !in lower
+            opens("style") -> "</style>" !in lower
+            opens("textarea") -> "</textarea>" !in lower
+            else -> false
+        }
     }
 
     /** Where each top-level block starts: every child of the file that is not a line end or blank space. */
@@ -705,7 +769,8 @@ internal object JetBrainsMarkdownEngine {
             val lineEnd = if (nextNl == -1 || nextNl > blockEnd) blockEnd else nextNl
 
             val indentLen = BlockStyleManager.leadingIndentLength(ctx.rawText, lineStart, lineEnd)
-            if (indentLen >= 4) {
+            // A character that came from an escape (`\*` in the file) is text, not a marker.
+            if (indentLen >= 4 && !ctx.escapes.isShielded(lineStart + indentLen)) {
                 matchListLineSpan(
                     rawText = ctx.rawText,
                     lineStart = lineStart,

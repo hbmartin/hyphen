@@ -73,10 +73,18 @@ import kotlinx.coroutines.withContext
  * @param initialTriggerConfigs Optional list of [TriggerConfig] triggers (like `@` or `#`) to configure
  *   and parse mentions in the [initialText] on creation. Defaults to an empty list.
  */
-class HyphenTextState(
-    initialText: String = "",
-    initialTriggerConfigs: List<TriggerConfig> = emptyList(),
+class HyphenTextState internal constructor(
+    initialText: String,
+    initialTriggerConfigs: List<TriggerConfig>,
+    /** Set when this state holds one section of a longer note: the format of the whole file. */
+    private val sectionFormat: FileFormat?,
+    parts: StateParts?,
 ) {
+    constructor(
+        initialText: String = "",
+        initialTriggerConfigs: List<TriggerConfig> = emptyList(),
+    ) : this(initialText, initialTriggerConfigs, null, null)
+
     /**
      * The underlying [TextFieldState] driving the Compose text field.
      *
@@ -142,7 +150,7 @@ class HyphenTextState(
      * span of that style.
      */
     var pendingOverrides by mutableStateOf(mapOf<MarkupStyle, Boolean>())
-        private set
+        internal set
 
     /** `true` if there is at least one state in the undo stack. */
     val canUndo: Boolean get() = historyManager.canUndo
@@ -385,17 +393,52 @@ class HyphenTextState(
     private var writtenRuns: Map<WrittenRunKey, String> = emptyMap()
 
     init {
-        val normalizedInitial = normalizeSource(initialText)
-        val markdownResult = readMarkdown { readFile(normalizedInitial) }
-        if (markdownResult != null) {
+        if (parts != null) {
+            // Text that was read before, handed over as it is.
             textFieldState.edit {
-                replace(0, length, markdownResult.cleanText)
+                replace(0, length, parts.text)
+                selection = TextRange(parts.selection.start.coerceIn(0, length), parts.selection.end.coerceIn(0, length))
             }
-            _spans.addAll(SpanManager.consolidateSpans(markdownResult.newSpans))
+            _spans.addAll(parts.spans)
+            ledger = parts.ledger
         } else {
-            textFieldState.setTextAndPlaceCursorAtEnd(normalizedInitial)
+            val normalizedInitial = normalizeSource(initialText)
+            val markdownResult = readMarkdown { readFile(normalizedInitial) }
+            if (markdownResult != null) {
+                textFieldState.edit {
+                    replace(0, length, markdownResult.cleanText)
+                }
+                _spans.addAll(SpanManager.consolidateSpans(markdownResult.newSpans))
+            } else {
+                textFieldState.setTextAndPlaceCursorAtEnd(normalizedInitial)
+            }
+            ledger = loadedLedger(initialText, normalizedInitial, markdownResult)
         }
-        ledger = loadedLedger(initialText, normalizedInitial, markdownResult)
+    }
+
+    /**
+     * True when a block at the end of the text is still open, so that text added after an
+     * empty line would be read as part of it: a code fence that has not been closed, or a
+     * comment. A section of a longer note that ends like this cannot stand alone.
+     *
+     * A block that is closed ends with its last character. One that is open takes in
+     * everything up to the end of the text, the empty lines there too, and that is how it
+     * is told.
+     */
+    internal fun endsInAnOpenBlock(): Boolean {
+        val current = textFieldState.text
+        val length = current.length
+        if (length < 2 || current[length - 1] != '\n' || current[length - 2] != '\n') return false
+        for (span in _spans) {
+            if (span.style is MarkupStyle.Passthrough && span.end >= length) return true
+        }
+        return false
+    }
+
+    /** The text, the styles and the ledger as they are now, to build another state from. */
+    internal fun parts(): StateParts {
+        syncLedger()
+        return StateParts(text, _spans.toList(), ledger, selection)
     }
 
     private fun loadedLedger(
@@ -409,6 +452,7 @@ class HyphenTextState(
         deletions = result?.rawDeletions ?: emptyList(),
         cleanText = result?.cleanText ?: normalized,
         spans = _spans.toList(),
+        knownFormat = sectionFormat,
     )
 
     /** Reads the text of a file, in which a backslash before a punctuation character is an escape. */
@@ -777,7 +821,8 @@ class HyphenTextState(
 
         _cachedMarkdown = null
 
-        val isPasting = rawLengthDifference > 1 || rawLengthDifference < -1
+        val isPasting = rawLengthDifference > 1 || rawLengthDifference < -1 ||
+            replacesAcrossLines(previousText, newText)
         val isWordBoundary = isNewlineInsertion || when {
             rawLengthDifference > 0 -> {
                 val editStart = (cursorPosition - rawLengthDifference).coerceAtLeast(0)
@@ -1110,15 +1155,17 @@ class HyphenTextState(
                 val safeStart = span.start.coerceIn(0, bufferStr.length)
 
                 val lineStart = BlockStyleManager.lineStartAt(bufferStr, safeStart)
+                val headingStart = headingStartOfLine(bufferStr, lineStart, updatedSpans)
 
-                if (deletedNewlines && safeStart > lineStart) {
+                // A heading whose line was joined onto the end of another is no heading
+                // any more. One in a list item starts after the item's marker and stays.
+                if (deletedNewlines && safeStart > headingStart) {
                     return@mapNotNull null
                 }
 
                 val nextNewline = bufferStr.indexOf('\n', lineStart)
                 val lineEnd = if (nextNewline == -1) buffer.length else nextNewline
 
-                val headingStart = headingStartOfLine(bufferStr, lineStart, updatedSpans)
                 if (headingStart >= lineEnd) return@mapNotNull null
 
                 span.copy(start = headingStart, end = lineEnd)
@@ -2114,7 +2161,7 @@ class HyphenTextState(
             }
             if (readBackMatches(read, written.markdown, text, spans)) return written.markdown
 
-            val wanted = sortedSetOf<Int>()
+            val wanted = HashSet<Int>()
             for (place in escaped) wanted.add(place)
             val deletions = read?.rawDeletions.orEmpty()
             for (deletion in deletions) {
@@ -2135,7 +2182,7 @@ class HyphenTextState(
                 if (at < text.length && MarkdownProcessor.isEscapable(text[at])) wanted.add(at)
             }
             if (wanted.size == escaped.size) return null
-            escaped = wanted.toIntArray()
+            escaped = wanted.toIntArray().also { it.sort() }
         }
         return null
     }
@@ -2337,6 +2384,13 @@ class HyphenTextState(
     internal fun rereadAfterIndent() = rereadWholeText(_spans.toList(), selection.start, emptyList())
 
     /**
+     * Reads the blocks again after this text was put together from two sections of a note
+     * whose cut an edit had undone: what stood after the cut can be part of the block
+     * before it now.
+     */
+    internal fun rereadBlocks() = rereadWholeText(_spans.toList(), selection.start, emptyList())
+
+    /**
      * Puts [style] on the selection or takes it off, and says whether it did.
      *
      * Markdown cannot write every style: `~~.~~c` is not a struck-out full stop, because a
@@ -2437,7 +2491,10 @@ class HyphenTextState(
             if (isBlankLine(current, previous, from - 1)) break
             from = previous
         }
-        var to = BlockStyleManager.lineEndAt(current, end.coerceIn(from, current.length))
+        // A range that ends right after a line end ends on that line, not on the next one.
+        var last = end.coerceIn(from, current.length)
+        if (last > start && last > from && current[last - 1] == '\n') last--
+        var to = BlockStyleManager.lineEndAt(current, last)
         while (to < current.length) {
             val nextEnd = BlockStyleManager.lineEndAt(current, to + 1)
             if (isBlankLine(current, to + 1, nextEnd)) break
@@ -2643,6 +2700,25 @@ class HyphenTextState(
         return true
     }
 
+    /**
+     * True when the change from [old] to [new] took text out and put other text in its
+     * place, with a line end in either: lines were selected and typed or pasted over. What
+     * follows in [processInput] goes by the caret and the change in length, which say
+     * nothing of such a change when the two texts are about as long, so it is read like a
+     * paste.
+     */
+    private fun replacesAcrossLines(old: CharSequence, new: CharSequence): Boolean {
+        val shortest = minOf(old.length, new.length)
+        var prefix = 0
+        while (prefix < shortest && old[prefix] == new[prefix]) prefix++
+        var suffix = 0
+        while (suffix < shortest - prefix && old[old.length - 1 - suffix] == new[new.length - 1 - suffix]) suffix++
+        val oldEnd = old.length - suffix
+        val newEnd = new.length - suffix
+        if (prefix == oldEnd || prefix == newEnd) return false
+        return containsChar(old, '\n', prefix, oldEnd) || containsChar(new, '\n', prefix, newEnd)
+    }
+
     private fun containsChar(text: CharSequence, target: Char, start: Int, end: Int): Boolean {
         for (i in start until end) {
             if (text[i] == target) return true
@@ -2696,7 +2772,11 @@ class HyphenTextState(
      * line ending as `\n`. Saving puts both back (see [BlockLedger]).
      */
     private fun normalizeSource(source: String): String =
-        normalizeLineEndings(if (source.startsWith(FileFormat.BYTE_ORDER_MARK)) source.substring(1) else source)
+        // Only a whole file starts with a byte order mark. At the start of a section of a
+        // longer note the same character is text.
+        normalizeLineEndings(
+            if (sectionFormat == null && source.startsWith(FileFormat.BYTE_ORDER_MARK)) source.substring(1) else source,
+        )
 
     private fun restoreSnapshot(snapshot: EditorSnapshot) {
         isUndoingOrRedoing = true

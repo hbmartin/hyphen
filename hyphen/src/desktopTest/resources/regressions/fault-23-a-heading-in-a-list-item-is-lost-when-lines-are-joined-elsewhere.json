@@ -1,0 +1,13 @@
+{
+  "id": "fault-23-a-heading-in-a-list-item-is-lost-when-lines-are-joined-elsewhere",
+  "foundBy": "section model test, seed 20260201, reduced by hand",
+  "rule": "EditStaysInBlock",
+  "kind": "changed-after-block",
+  "note": "Joining two lines dropped every heading that did not start at the start of its line, to catch a heading that had been joined onto the end of another line. A heading in a list item starts after the item's marker, so each one in the note lost its heading, and the file its `## `.",
+  "userReachable": "yes",
+  "source": "ab\ncd\n\n- ## e\n",
+  "expectedSave": "abcd\n\n- ## e\n",
+  "script": [
+    "backspace 3"
+  ]
+}
