@@ -166,6 +166,24 @@ class ScreenshotTest {
         largeHeight = 860,
     )
 
+    @Test
+    fun math() = pictures(
+        name = "math",
+        markdown = """
+            Math is shown as it is written: ${'$'}a*b*c${'$'} and ${'$'}x_i + y_i${'$'}.
+
+            ${'$'}${'$'}
+            \int_0^1 x^2 \, dx = \frac{1}{3}
+            ${'$'}${'$'}
+
+            It costs ${'$'}5 and ${'$'}10, *really*.
+        """.trimIndent() + "\n",
+        height = 200,
+        rightToLeft = "שלום ${'$'}a*b*c${'$'} *עולם*\n",
+        rightToLeftHeight = 60,
+        largeHeight = 520,
+    )
+
     // ---- the comparison itself --------------------------------------------------------
 
     private fun image(width: Int, height: Int, value: (Int, Int) -> Int) =

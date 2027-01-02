@@ -494,12 +494,21 @@ class HyphenTextState internal constructor(
                     }
                     blockStartUnder(span, spans, text)?.let(::add)
                     checkboxUnder(span, text)?.let(::add)
+                    besideDollarsOf(span, text, ::add)
                 }
                 else -> {
                     blockStartUnder(span, spans, text)?.let(::add)
                     checkboxUnder(span, text)?.let(::add)
+                    besideDollarsOf(span, text, ::add)
                 }
             }
+        }
+        // A `$` right after a hidden character starts no math: in the file that character
+        // is punctuation, or a marker stands between the two.
+        val hidden = count
+        for (index in 0 until hidden) {
+            var place = (places ?: break)[index] + 1
+            while (place in text.indices && text[place] == '$') add(place++)
         }
         val found = places ?: return MarkdownProcessor.Escapes.None
         val sorted = found.copyOf(count)
@@ -510,6 +519,47 @@ class HyphenTextState internal constructor(
         }
         return MarkdownProcessor.Escapes.shielding(if (kept == sorted.size) sorted else sorted.copyOf(kept))
     }
+
+    /**
+     * Reports the characters next to a dollar sign that a file reads differently from the
+     * text on screen, because in the file a marker of [span] stands between them.
+     *
+     * Math starts at a `$` that follows a space or the start of a line, never at one
+     * that follows punctuation, and ends at a `$` that no letter or digit follows.
+     *
+     * - In the file `*$a$* x` a star stands before the first `$`, so there is no math in
+     *   it, though on screen that `$` starts the line. The same for a `$` right after the
+     *   end of styled text. Math is not read inside the text of a link either. Those
+     *   dollar signs are hidden.
+     * - In the file `$a$*b*` a star follows the second `$`, which ends the math. On screen
+     *   a `b` follows it. That letter is hidden, so the math is still found.
+     */
+    private inline fun besideDollarsOf(span: MarkupStyleRange, text: CharSequence, add: (Int) -> Unit) {
+        val style = span.style
+        val start = span.start.coerceIn(0, text.length)
+        val end = span.end.coerceIn(start, text.length)
+        if (style is MarkupStyle.Escaped || !hasMarkers(style) || style in StyleSets.allHeadings) return
+        val isLink = style is MarkupStyle.Link
+        if (isLink && span.origin == null && isBareAddressIn(text, span)) return
+        if (isLink) {
+            for (place in start until end) if (text[place] == '$') add(place)
+        } else {
+            var place = start
+            while (place < end && text[place] == '$') add(place++)
+        }
+        var place = end
+        while (place < text.length && text[place] == '$') add(place++)
+
+        val afterOpening = start in 1 until text.length && text[start - 1] == '$' && isWordCharacter(text[start])
+        val afterClosing = end in 1 until text.length && text[end - 1] == '$' && isWordCharacter(text[end])
+        if (!afterOpening && !afterClosing) return
+        val markers = span.origin ?: MarkdownSerializer.defaultMarkers(style, text, start, end) ?: return
+        if (afterOpening && markers.open.firstOrNull()?.let(::isWordCharacter) == false) add(start)
+        if (afterClosing && markers.close.firstOrNull()?.let(::isWordCharacter) == false) add(end)
+    }
+
+    /** A letter, a digit or an underscore: what may not follow the `$` that ends math. */
+    private fun isWordCharacter(c: Char): Boolean = c.isLetterOrDigit() || c == '_'
 
     /**
      * The place of the first character of [span]'s line, when that character looks like
@@ -2572,10 +2622,11 @@ class HyphenTextState internal constructor(
      * be read as markers, or `null` when that does not make it read back as the block.
      *
      * What needs a backslash is found by reading the block back: a character of the text
-     * that reading took away was read as a marker, and a marker that reading left in the
+     * that reading took away was read as a marker, a marker that reading left in the
      * text ran into the character beside it (a backtick typed next to a code span makes
-     * two backticks, which open a different span). Each round adds the backslashes the last
-     * reading asked for.
+     * two backticks, which open a different span), and a dollar sign that reading started
+     * math at, where the block has none, was read as more than a dollar sign. Each round
+     * adds the backslashes the last reading asked for.
      */
     private fun writeRunEscaped(text: String, spans: List<MarkupStyleRange>): String? {
         var escaped = IntArray(0)
@@ -2599,6 +2650,19 @@ class HyphenTextState internal constructor(
             for (deletion in deletions) {
                 written.forEachTextCharIn(deletion.first, deletion.last + 1) { textIndex ->
                     if (textIndex < text.length && MarkdownProcessor.isEscapable(text[textIndex])) wanted.add(textIndex)
+                }
+            }
+            // Math that reading found and the block does not have: its first dollar sign.
+            for (span in read?.newSpans.orEmpty()) {
+                val raw = span.style as? MarkupStyle.Passthrough ?: continue
+                if (!raw.rawMarkdown.startsWith('$')) continue
+                var place = span.start
+                for (deletion in deletions) {
+                    if (deletion.first > place) break
+                    place += deletion.last - deletion.first + 1
+                }
+                written.forEachTextCharIn(place, place + 1) { textIndex ->
+                    if (textIndex < text.length && text[textIndex] == '$') wanted.add(textIndex)
                 }
             }
             // A marker that is still in the text: the characters on both sides of it.
@@ -2805,15 +2869,25 @@ class HyphenTextState internal constructor(
         mergeBlockSpansFromMarkdown(shiftedSpans, selection.start)
     }
 
+    /**
+     * Reads the blocks again after a list, quote or task marker was put on a line or taken
+     * off it.
+     *
+     * A marker put on the line that closes a code fence leaves the fence open, and
+     * everything below it is then inside the fence. That text keeps its markers in the
+     * file, so they are written into it, as they are when a fence is typed above it.
+     */
     private fun mergeBlockSpansFromMarkdown(baseSpans: List<MarkupStyleRange>, cursor: Int) =
-        rereadWholeText(baseSpans, cursor, emptyList())
+        rereadWholeText(baseSpans, cursor, emptyList(), swallowedAsSource = true)
 
     /**
      * Reads the blocks again after lines were indented or outdented. How far a line is
      * indented decides what it is: two more spaces put a list item inside the item above,
-     * and a quote marker that is moved in is no longer read the same way.
+     * and a quote marker that is moved in is no longer read the same way. A fence line
+     * that is moved in can leave its fence open, as in [mergeBlockSpansFromMarkdown].
      */
-    internal fun rereadAfterIndent() = rereadWholeText(_spans.toList(), selection.start, emptyList())
+    internal fun rereadAfterIndent() =
+        rereadWholeText(_spans.toList(), selection.start, emptyList(), swallowedAsSource = true)
 
     /**
      * Reads the blocks again after this text was put together from two sections of a note

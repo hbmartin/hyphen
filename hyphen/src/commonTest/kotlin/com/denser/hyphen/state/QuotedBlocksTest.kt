@@ -316,6 +316,14 @@ class QuotedBlocksTest {
         assertEquals(">  a\n", saved("> - a\n", "backspace 3"))
     }
 
+    @Test
+    fun aQuotedItemThatStopsBeingOneChangesTheLinesBelowIt() {
+        // An empty item cannot start a list right below a paragraph, so once the quoted
+        // line is a paragraph the `- ` below it is a line of that paragraph.
+        assertEquals("> -x a\n- \n- c\n", saved("> - a\n- \n- c\n", "insert 3 \"x\""))
+        assertEquals("> - a\n- \n- c\n", saved("> -x a\n- \n- c\n", "backspace 4"))
+    }
+
     // ---- headings and the lines around them ---------------------------------------------------
 
     @Test

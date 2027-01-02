@@ -71,6 +71,25 @@ class SmartParseRangeTest {
     }
 
     @Test
+    fun aLineWithADollarSignReadsItsParagraph() {
+        // Math may start on one line and end on another.
+        val text = "a\n\nb \$x\nc\nd\n\ne"
+        assertEquals(3..11, afterTyping(text, 7, "y"))
+        assertEquals(3..9, afterDeleting(text, 5, 6), "the line had one before the key")
+        assertEquals(3..10, afterTyping("a\n\nb x\nc\nd\n\ne", 5, "\$"), "the line has one after the key")
+        assertEquals(8..9, afterTyping(text, 9, "y"), "no dollar sign on the line: the line alone")
+        assertNull(afterTyping("> a \$x\n> b\n", 3, "y"), "a quote is read whole")
+    }
+
+    @Test
+    fun aQuotedLineThatStopsBeingAListItemReadsEverything() {
+        // The empty item below it is an item after `> - a` and quote text after `> -x a`.
+        assertNull(afterTyping("> - a\n- \n- c\n", 3, "x"))
+        assertNull(afterDeleting("> -x a\n- \n- c\n", 3, 4))
+        assertEquals(0..5, afterTyping("> - a\n- \n- c\n", 5, "x"), "still an item: the line alone")
+    }
+
+    @Test
     fun aDeletedCharacterReadsItsLine() {
         assertEquals(3 until 4, afterDeleting("ab\ncd\nef", 3, 4))
     }

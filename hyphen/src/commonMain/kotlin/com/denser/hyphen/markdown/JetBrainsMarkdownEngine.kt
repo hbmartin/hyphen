@@ -29,6 +29,10 @@ internal object JetBrainsMarkdownEngine {
         MarkdownElementTypes.SHORT_REFERENCE_LINK,
         MarkdownElementTypes.LINK_DEFINITION,
         MarkdownElementTypes.HTML_BLOCK,
+        // Math is kept as it is written and is not drawn: `$a*b*c$`, and `$$` around
+        // the lines of a formula.
+        GFMElementTypes.INLINE_MATH,
+        GFMElementTypes.BLOCK_MATH,
     )
 
     /** Styles that can be written inside themselves. */

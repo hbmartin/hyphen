@@ -106,6 +106,22 @@ class SwallowedTextTest {
     }
 
     @Test
+    fun aListMarkerPutOnAFenceLineLeavesTheFileBelowAsItWas() {
+        // The fence is open once its last line is a list item, and the bold line is in it.
+        val source = "```\na\n```\n\n- __b__ [c](u)\n"
+        for (toggle in listOf("style 6 8 Checkbox", "style 7 7 BulletList", "style 6 8 OrderedList", "style 8 8 Blockquote", "style 0 0 BulletList")) {
+            val edit = com.denser.hyphen.testing.EditScript.decode(toggle)
+            assertEquals(null, com.denser.hyphen.testing.EditorRules.checkScript(source, listOf(edit)), toggle)
+            val driver = EditorDriver(source)
+            driver.apply(edit)
+            assertTrue(driver.state.toMarkdown().endsWith("\n\n- __b__ [c](u)\n"), "$toggle: ${driver.state.toMarkdown()}")
+            assertTrue(driver.state.text.endsWith("\n\n- __b__ [c](u)\n"), "$toggle: shown as source")
+            driver.apply(com.denser.hyphen.testing.Edit.Undo)
+            assertEquals(source, driver.state.toMarkdown(), toggle)
+        }
+    }
+
+    @Test
     fun aTableMadeUnderAStyledLineShowsThatLineAsSource() {
         val driver = EditorDriver("| **a** | b |\n")
         assertEquals("| a | b |\n", driver.state.text)

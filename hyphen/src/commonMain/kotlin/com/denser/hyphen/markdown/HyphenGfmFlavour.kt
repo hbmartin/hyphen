@@ -28,6 +28,7 @@ import org.intellij.markdown.parser.sequentialparsers.impl.BacktickParser
 import org.intellij.markdown.parser.sequentialparsers.impl.EmphStrongDelimiterParser
 import org.intellij.markdown.parser.sequentialparsers.impl.ImageParser
 import org.intellij.markdown.parser.sequentialparsers.impl.InlineLinkParser
+import org.intellij.markdown.parser.sequentialparsers.impl.MathParser
 import org.intellij.markdown.parser.sequentialparsers.impl.ReferenceLinkParser
 
 internal class HyphenGfmFlavour : GFMFlavourDescriptor(
@@ -43,6 +44,9 @@ internal class HyphenGfmFlavour : GFMFlavourDescriptor(
     override val sequentialParserManager: SequentialParserManager = object : SequentialParserManager() {
         override fun getParserSequence(): List<SequentialParser> = listOf(
             BacktickParser(),
+            // Math before emphasis: the stars and underscores of `$a*b*c$` and `$x_i$`
+            // are part of the formula, which is kept as it is written.
+            MathParser(),
             ImageParser(),
             InlineLinkParser(),
             ReferenceLinkParser(),

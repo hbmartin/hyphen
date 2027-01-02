@@ -60,10 +60,14 @@ internal object SmartParseRange {
 
         // A line that became a list item, or stopped being one, changes what the lines
         // after it are: `2. two` is an item after `1. one` and plain text after `1.a one`.
-        val listItemChanged = (BlockStyleManager.listPrefix(trimmedNew) != null) !=
-            (BlockStyleManager.listPrefix(trimmedPrev) != null)
+        // The same for an item in a quote: an empty item below `> - one` is an item of its
+        // own, and below `> -x one` it is a line of that quote's paragraph.
+        val listItemChanged = isListItem(trimmedNew) != isListItem(trimmedPrev)
 
-        if (isNewlineInsertion || deletedNewlines || listItemChanged) {
+        // Math may start on one line and end on another: `$$` above a formula and below it.
+        val mayTouchMath = editedLine.contains('$') || prevLine.contains('$')
+
+        if (isNewlineInsertion || deletedNewlines || listItemChanged || mayTouchMath) {
             if (newIsQuote || prevIsQuote) return null
             var blockStart = lineStart
             while (blockStart > 0) {
@@ -100,6 +104,13 @@ internal object SmartParseRange {
         if (rawCrossesTheLine) return null
 
         return lineStart until safeLineEnd
+    }
+
+    /** True when [line], or what follows its quote markers, starts with a list marker. */
+    private fun isListItem(line: String): Boolean {
+        val lead = BlockStyleManager.quoteLeadLength(line, 0, line.length)
+        val inside = if (lead == 0) line else line.substring(lead).trimStart()
+        return BlockStyleManager.listPrefix(inside) != null
     }
 
     fun isEditStrictlyInsideCodeFenceBody(
