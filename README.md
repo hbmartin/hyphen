@@ -517,6 +517,27 @@ if (state.checkSave(markdown) == SaveCheck.Matches && encoded is MarkdownBytes.E
 
 How this is tested is in [docs/testing.md](docs/testing.md).
 
+### Long notes in sections (`HyphenDocument`)
+
+A text field lays out all of its text after every key, so one field for a long note is slow: about 300 ms per key at 150 KB on a desktop, against 13 ms when the same note is held in sections. `HyphenDocument` cuts a file into sections of about 4 KB, gives each a `HyphenTextState` when it is first shown, and saves the file back character for character.
+
+```kotlin
+val document = HyphenDocument(markdown)
+
+LazyColumn {
+    items(document.sectionCount) { index ->
+        HyphenBasicTextEditor(state = document.section(index))
+    }
+}
+
+document.settle(index)            // after an edit made in section `index`'s field
+document.apply(index) { state, _ -> state.toggleStyle(MarkupStyle.Bold) }  // an edit of your own
+document.undo()                   // one undo order for the whole note
+val markdown = document.toMarkdown()
+```
+
+This is the part that needs no screen. Moving the caret from one section's field to the next, and the rest of what a full editor needs on top, is not built yet: see [docs/section-layer-design.md](docs/section-layer-design.md).
+
 ### Queries & Stats Extensions (`HyphenTextState`)
 
 | Function                                | Return                   | Description                                                                                 |
