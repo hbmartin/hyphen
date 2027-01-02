@@ -280,6 +280,10 @@ internal class HyphenOutputTransformation(
                     } else {
                         addStyle(cfg.code.blockStyle, visualStart, visualEnd)
                     }
+                    // Text in brackets is text: `[sic]`, or a reference with no definition,
+                    // which Markdown shows as it is written. One that has a definition, and
+                    // the marker of an alert, are styled below.
+                    PassthroughKind.Reference -> {}
                     // The marker of an alert, a reference link and a footnote are styled below.
                     else -> if (drawnPieces?.contains(span.start) != true) {
                         addStyle(cfg.code.blockStyle, visualStart, visualEnd)
