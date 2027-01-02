@@ -251,11 +251,12 @@ internal object JetBrainsMarkdownEngine {
     /**
      * How many quotes and list items one line may open. The parser keeps an array for
      * every level, each as long as the nesting is deep, so its memory grows with the
-     * square of the depth: 25,000 quote markers on one line need more than 4 GB. No note
-     * nests like that. A text that does is not given to the parser: the read fails with
-     * [MarkdownTooDeepException], and the editor shows the text as it is.
+     * square of the depth. Measured on the JVM, for the parser alone: 16 MB at 2,000
+     * markers, 97 MB at 5,000, 240 MB at 8,000; 25,000 on one line ran a heap of 4 GB
+     * out. No note nests like that. A text that does is not given to the parser: the
+     * read fails with [MarkdownTooDeepException], and the editor shows the text as it is.
      */
-    internal const val MAX_MARKERS_ON_A_LINE = 1000
+    internal const val MAX_MARKERS_ON_A_LINE = 2000
 
     /**
      * The largest number of quote and list markers that any line of [text] starts with.

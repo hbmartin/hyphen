@@ -24,9 +24,9 @@ class NestingLimitTest {
     }
 
     @Test
-    fun aLineThatOpensMoreThanAThousandQuotesOrItemsIsNotGivenToTheParser() {
-        // The parser's memory grows with the square of this depth. These two need more
-        // than 4 GB in it; here they open at once.
+    fun aLineThatOpensThousandsOfQuotesOrItemsIsNotGivenToTheParser() {
+        // The parser's memory grows with the square of this depth. The first two ran a
+        // heap of 4 GB out; here they open at once.
         for (source in listOf(
             "> ".repeat(50_000) + "a",
             "> " + "- ".repeat(30_000) + "x\n" + ">\n".repeat(30_000),
@@ -41,9 +41,9 @@ class NestingLimitTest {
     }
 
     @Test
-    fun theLimitIsAThousandMarkersOnOneLine() {
+    fun theLimitIsTwoThousandMarkersOnOneLine() {
         val limit = JetBrainsMarkdownEngine.MAX_MARKERS_ON_A_LINE
-        assertEquals(1000, limit)
+        assertEquals(2000, limit)
         val atTheLimit = HyphenTextState(">".repeat(limit) + " x\n")
         assertEquals(null, atTheLimit.parseFailure)
         val over = HyphenTextState("text\n\n" + ">".repeat(limit + 1) + " x\n")
@@ -52,6 +52,8 @@ class NestingLimitTest {
         // Deep nesting over many lines is the parser's to read, as before.
         val overLines = HyphenTextState((0 until 1200).joinToString("\n") { "  ".repeat(it) + "- a" } + "\n")
         assertEquals(null, overLines.parseFailure)
+        // So is a line the corpus holds: 1,500 quote markers.
+        assertEquals(null, HyphenTextState(">".repeat(1500)).parseFailure)
     }
 
     @Test
