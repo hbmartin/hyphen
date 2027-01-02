@@ -1,5 +1,6 @@
 package com.denser.hyphen.markdown
 
+import kotlin.test.assertTrue
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.model.SpanOrigin
@@ -261,6 +262,65 @@ class OriginalMarkersTest {
         assertEquals("see https://e.orxg\n", driver.state.toMarkdown())
         assertEquals(MarkupStyle.Link("https://e.orxg"), driver.state.spans.single().style)
     }
+
+    // ── markers around a line end ──────────────────────────────────────────────
+
+    @Test
+    fun markersTheFileHadAroundALineEndAreWrittenThereAgain() {
+        for (source in listOf("``\nfoo\n``\n", "a ``\nfoo\n`` b\n", "[ab\n](u \"t\")\npara\n", "``\nfoo \n``\n")) {
+            val state = HyphenTextState(source)
+            assertEquals(source, state.toMarkdownRewritingEveryBlock(), source)
+            assertTrue(state.spans.single().origin!!.aroundLineEnds, source)
+        }
+        assertEquals(false, HyphenTextState("[ab](u \"t\")\n").spans.single().origin!!.aroundLineEnds)
+    }
+
+    @Test
+    fun aLineEndAnEditPutsAtTheEndOfALinkIsNotInsideItsMarkers() {
+        // The link keeps its title, so it keeps the record of its markers. Written exactly
+        // around its text, the closing characters landed on the empty line below and the
+        // two paragraphs were one in the file.
+        val driver = EditorDriver("* [ab cd](u \"t\") x\n\npara\n\n* z\n")
+        driver.apply(Edit.Replace(4, 10, "\n"))
+        assertEquals("* ab\n\npara\n\n* z\n", driver.state.text)
+        assertEquals("* [ab](u \"t\")\n\npara\n\n* z\n", driver.state.toMarkdown())
+        assertEquals(SaveCheck.Matches, driver.state.checkSave())
+    }
+
+    @Test
+    fun aLineEndAnEditPutsAtTheEndOfCodeIsNotInsideItsMarkers() {
+        val driver = EditorDriver("* ``ab cd`` x\n\npara\n")
+        driver.apply(Edit.Replace(4, 10, "\n"))
+        assertEquals("* ``ab``\n\npara\n", driver.state.toMarkdown())
+        assertEquals(SaveCheck.Matches, driver.state.checkSave())
+    }
+
+    @Test
+    fun deletingTheLastLineOfALinksTextLeavesTheEmptyLineEmpty() {
+        val driver = EditorDriver("[ab\ncd](u \"t\")\npara\n")
+        driver.apply(Edit.Delete(3, 5))
+        assertEquals("ab\n\npara\n", driver.state.text)
+        assertEquals("[ab](u \"t\")\n\npara\n", driver.state.toMarkdown())
+    }
+
+    @Test
+    fun editingInsideMarkersAroundALineEndKeepsThemThere() {
+        val driver = EditorDriver("``\nfoo\n``\nbar\n")
+        driver.apply(Edit.Insert(2, "x"))
+        assertEquals("``\nfxoo\n``\nbar\n", driver.state.toMarkdown())
+    }
+
+    @Test
+    fun theRecordOfALineEndIsDroppedWithTheLineEnd() {
+        val text = "ab"
+        val span = MarkupStyleRange(MarkupStyle.InlineCode, 0, 2, SpanOrigin("`", "`", aroundLineEnds = true))
+        assertNull(MarkdownSerializer.withEffectiveOrigin(span, text).origin, "the editor's own markers need no record")
+        val titled = MarkupStyleRange(MarkupStyle.Link("u"), 0, 2, SpanOrigin("[", "](u \"t\")", aroundLineEnds = true))
+        assertEquals(SpanOrigin("[", "](u \"t\")"), MarkdownSerializer.withEffectiveOrigin(titled, text).origin)
+        val kept = MarkupStyleRange(MarkupStyle.InlineCode, 0, 3, SpanOrigin("`", "`", aroundLineEnds = true))
+        assertEquals(kept, MarkdownSerializer.withEffectiveOrigin(kept, "ab\n"))
+    }
+
 
     @Test
     fun aLinkWhoseTextLooksLikeAnAddressKeepsItsOwnAddress() {

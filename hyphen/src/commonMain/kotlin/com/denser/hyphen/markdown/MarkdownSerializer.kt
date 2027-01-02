@@ -206,12 +206,13 @@ object MarkdownSerializer {
 
             /** Adds the markers of the part of the span from [from] to [to]. */
             fun place(from: Int, to: Int, whole: Boolean) {
-                // The markers of a style made in the editor are never written around a line
-                // end at either edge of it: `<u>line\n</u>` puts the closing tag on the
-                // line below, and if that line was empty the two paragraphs are one in the
-                // file. A style read from a file that had it so keeps its place.
+                // Markers are not written around a line end at either edge of a style:
+                // `<u>line\n</u>` puts the closing tag on the line below, and if that line
+                // was empty the two paragraphs are one in the file. Only a style read from
+                // a file that had it so keeps its place. A link that keeps its title from
+                // the file does not: an edit can have put the line end at its edge.
                 val asStyled = placement == Placement.AsStyled &&
-                    (span.origin != null || !hasLineEndAtAnEdge(span.style, text, from, to))
+                    (span.origin?.aroundLineEnds == true || !hasLineEndAtAnEdge(span.style, text, from, to))
                 if (asStyled || !needsPieces(span.style, text, from, to)) {
                     val markers = markersFor(span, text, from, to, choice) ?: return
                     val at = if (whole) span.start else from
@@ -621,9 +622,19 @@ object MarkdownSerializer {
         val origin = span.origin ?: return span
         val start = span.start.coerceIn(0, text.length)
         val end = span.end.coerceIn(start, text.length)
-        val keeps = originFits(span.style, origin, text, start, end) &&
-            (origin != defaultMarkers(span.style, text, start, end) || hasLineEndAtAnEdge(span.style, text, start, end))
-        return if (keeps) span else span.copy(origin = null)
+        if (!originFits(span.style, origin, text, start, end)) return span.copy(origin = null)
+        // That the file had the markers around a line end says nothing once no line end is
+        // at an edge of the text.
+        val used = if (origin.aroundLineEnds && !hasLineEndAtAnEdge(span.style, text, start, end)) {
+            origin.copy(aroundLineEnds = false)
+        } else {
+            origin
+        }
+        return when {
+            used == defaultMarkers(span.style, text, start, end) -> span.copy(origin = null)
+            used != origin -> span.copy(origin = used)
+            else -> span
+        }
     }
 
     /** The markers the editor writes for [style] by itself. */
@@ -649,7 +660,7 @@ object MarkdownSerializer {
         is MarkupStyle.H5 -> H5
         is MarkupStyle.H6 -> H6
         is MarkupStyle.Link ->
-            if (isBareAutolinkUrl(style.url) && regionEquals(text, start, end, style.url)) null
+            if (Addresses.bareAddressOf(text, start, end) == style.url) null
             else SpanOrigin("[", "](${style.url})")
         is MarkupStyle.Mention ->
             if (style.id.any { it.isWhitespace() }) SpanOrigin("[", "](<${style.scheme}:${style.id}>)")
@@ -666,7 +677,7 @@ object MarkdownSerializer {
         return when (style) {
             is MarkupStyle.InlineCode -> codeMarkersFit(origin, text, start, end)
             // <address>: only while the text is still the address itself.
-            is MarkupStyle.Link -> origin.open != "<" || regionEquals(text, start, end, style.url)
+            is MarkupStyle.Link -> origin.open != "<" || Addresses.angleAddressOf(text, start, end) == style.url
             else -> true
         }
     }
@@ -742,8 +753,17 @@ object MarkdownSerializer {
         return "`".repeat(maxRun + 1)
     }
 
-    /** True for an address the serializer writes as a bare URL when the link text equals it. */
-    internal fun isBareAutolinkUrl(url: String): Boolean =
-        (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) &&
-            url.none { it.isWhitespace() }
+    /**
+     * True when the link [span] is one because of its text: an address with nothing around
+     * it or in angle brackets, whose text still spells where it goes.
+     */
+    internal fun isAddressByItsText(span: MarkupStyleRange, text: CharSequence): Boolean {
+        val url = (span.style as? MarkupStyle.Link)?.url ?: return false
+        val origin = span.origin
+        return when {
+            origin == null -> Addresses.bareAddressOf(text, span.start, span.end) == url
+            origin.open == "<" -> Addresses.angleAddressOf(text, span.start, span.end) == url
+            else -> false
+        }
+    }
 }

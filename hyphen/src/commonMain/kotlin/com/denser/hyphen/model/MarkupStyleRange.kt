@@ -30,4 +30,11 @@ data class MarkupStyleRange(
 data class SpanOrigin(
     val open: String,
     val close: String,
+    /**
+     * True when the file had these markers around a line end: the text between them
+     * started or ended with one. Only then are they written that way again. A style that
+     * gets a line end at its edge from an edit has its markers put on the line its text
+     * is on, so that the closing marker never lands on the empty line below.
+     */
+    val aroundLineEnds: Boolean = false,
 )

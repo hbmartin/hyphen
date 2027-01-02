@@ -1,5 +1,6 @@
 package com.denser.hyphen.testing
 
+import com.denser.hyphen.markdown.Addresses
 import com.denser.hyphen.markdown.MarkdownSerializer
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
@@ -313,21 +314,20 @@ object EditorRules {
         else -> false
     }
 
+    /**
+     * True when a link that went where its own text said (a bare address, or one in angle
+     * brackets) still goes there though its text now says something else.
+     */
     private fun bareUrlDrifted(previous: EditorView, current: EditorView): Boolean {
-        val wasBare = previous.spans.mapNotNull { span ->
-            val url = (span.style as? MarkupStyle.Link)?.url ?: return@mapNotNull null
-            // A link the file wrote with brackets keeps its address whatever its text says.
-            val writtenWithBrackets = span.origin?.open?.startsWith("[") == true
-            if (!writtenWithBrackets && span.end <= previous.text.length &&
-                previous.text.substring(span.start, span.end) == url
-            ) {
-                url
-            } else null
-        }.toSet()
+        val wasBare = previous.spans
+            .filter { MarkdownSerializer.isAddressByItsText(it, previous.text) }
+            .mapTo(HashSet()) { (it.style as MarkupStyle.Link).url }
         if (wasBare.isEmpty()) return false
         return current.spans.any { span ->
             val url = (span.style as? MarkupStyle.Link)?.url ?: return@any false
-            url in wasBare && span.end <= current.text.length && current.text.substring(span.start, span.end) != url
+            url in wasBare && span.end <= current.text.length &&
+                Addresses.bareAddressOf(current.text, span.start, span.end) != url &&
+                Addresses.angleAddressOf(current.text, span.start, span.end) != url
         }
     }
 

@@ -1,6 +1,7 @@
 package com.denser.hyphen.markdown
 
 import com.denser.hyphen.model.MarkupStyle
+import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.model.TriggerConfig
 import com.denser.hyphen.ui.internal.VisualTransform
 import kotlin.test.assertEquals
@@ -312,15 +313,20 @@ class MarkdownProcessorTest {
         assertEquals(true, badge.newSpans.single().style is MarkupStyle.Passthrough)
     }
 
+    // Changed from upstream, which expected the e-mail address to stay text. GitHub makes
+    // it a link that writes mail, and so does the editor now.
     @Test
-    fun `gfm autolinks convert bare http and https urls while ignoring emails`() {
+    fun `gfm autolinks convert bare urls and email addresses`() {
         val res = MarkdownProcessor.process("Visit https://example.com or email user@example.com", cursorPosition = 0)
         assertNotNull(res)
         assertEquals("Visit https://example.com or email user@example.com", res.cleanText)
-        val link = res.newSpans.single()
-        assertEquals(MarkupStyle.Link("https://example.com"), link.style)
-        assertEquals(6, link.start)
-        assertEquals(25, link.end)
+        assertEquals(
+            listOf(
+                MarkupStyleRange(MarkupStyle.Link("https://example.com"), 6, 25),
+                MarkupStyleRange(MarkupStyle.Link("mailto:user@example.com"), 35, 51),
+            ),
+            res.newSpans.sortedBy { it.start },
+        )
     }
 
     @Test

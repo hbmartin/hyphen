@@ -36,44 +36,89 @@ object HtmlOracle {
     fun render(markdown: String): String = renderer.render(parser.parse(markdown))
 
     /**
-     * What a reader sees, as HTML. Two runs of one inline style that touch are joined:
-     * `<em>a</em><em>b</em>` looks exactly like `<em>ab</em>`, and the editor holds the two
-     * as one run, so it writes one pair of markers where the file had two.
+     * What a reader sees, as HTML, with the inline styles put in one order.
+     *
+     * Two runs of one style that touch are joined: `<em>a</em><em>b</em>` looks exactly
+     * like `<em>ab</em>`, and the editor holds the two as one run, so it writes one pair
+     * of markers where the file had two. For the same reason which style is inside which
+     * does not count: `~_a_~_b_` is a struck italic a and an italic b, and so is
+     * `*~a~b*`, which is how the editor writes it once the two italic runs are one.
      */
     fun meaning(markdown: String): String {
         val document = parser.parse(markdown)
-        joinTouchingRuns(document)
+        inOneOrder(document)
         return renderer.render(document)
     }
 
-    /**
-     * Joins in the parsed tree, so that only real styles are joined: the same characters
-     * inside raw HTML, such as `<textarea></em><em></textarea>`, are content and stay.
-     */
-    private fun joinTouchingRuns(node: Node) {
-        var child = node.firstChild
-        while (child != null) {
-            var next = child.next
-            while (next != null && isSameStyle(child, next)) {
-                var moved = next.firstChild
-                while (moved != null) {
-                    val following = moved.next
-                    child.appendChild(moved)
-                    moved = following
-                }
-                val following = next.next
-                next.unlink()
-                next = following
-            }
-            joinTouchingRuns(child)
-            child = child.next
-        }
+    private const val STRONG = 1
+    private const val EMPHASIS = 2
+    private const val STRIKE = 4
+    private val order = intArrayOf(STRONG, EMPHASIS, STRIKE)
+
+    private fun styleOf(node: Node): Int = when (node) {
+        is StrongEmphasis -> STRONG
+        is Emphasis -> EMPHASIS
+        is Strikethrough -> STRIKE
+        else -> 0
     }
 
-    private fun isSameStyle(first: Node, second: Node): Boolean =
-        (first is Emphasis && second is Emphasis) ||
-            (first is StrongEmphasis && second is StrongEmphasis) ||
-            (first is Strikethrough && second is Strikethrough)
+    /**
+     * Rebuilds the styles under [parent]: every piece of content keeps the styles it is
+     * in, and the styles are nested strong, then emphasis, then strikethrough, each
+     * reaching as far as the pieces beside it share it.
+     *
+     * This works on the parsed tree, so only real styles are touched: the same characters
+     * inside raw HTML, such as `<textarea></em><em></textarea>`, are content and stay.
+     */
+    private fun inOneOrder(parent: Node) {
+        val pieces = ArrayList<Node>()
+        val styles = ArrayList<Int>()
+        fun collect(node: Node, inside: Int) {
+            var child = node.firstChild
+            while (child != null) {
+                val next = child.next
+                val style = styleOf(child)
+                if (style != 0) collect(child, inside or style) else {
+                    pieces.add(child)
+                    styles.add(inside)
+                }
+                child = next
+            }
+        }
+        collect(parent, 0)
+
+        if (styles.any { it != 0 }) {
+            var child = parent.firstChild
+            while (child != null) {
+                val next = child.next
+                child.unlink()
+                child = next
+            }
+            val open = ArrayList<Node>()
+            val openStyles = ArrayList<Int>()
+            for (index in pieces.indices) {
+                val wanted = order.filter { styles[index] and it != 0 }
+                var shared = 0
+                while (shared < open.size && shared < wanted.size && openStyles[shared] == wanted[shared]) shared++
+                while (open.size > shared) {
+                    open.removeAt(open.size - 1)
+                    openStyles.removeAt(openStyles.size - 1)
+                }
+                for (style in wanted.drop(shared)) {
+                    val wrapper: Node = when (style) {
+                        STRONG -> StrongEmphasis("**")
+                        EMPHASIS -> Emphasis("*")
+                        else -> Strikethrough("~~")
+                    }
+                    (open.lastOrNull() ?: parent).appendChild(wrapper)
+                    open.add(wrapper)
+                    openStyles.add(style)
+                }
+                (open.lastOrNull() ?: parent).appendChild(pieces[index])
+            }
+        }
+        for (piece in pieces) inOneOrder(piece)
+    }
 
     /** Null when the oracle itself cannot read one of the texts. */
     fun sameMeaning(original: String, saved: String): Boolean? = try {

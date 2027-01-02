@@ -18,6 +18,7 @@ regressions#248	OpenSaveIdentical	Forced	same-meaning	9c59ede0b60c	accepted	a bl
 regressions#269	OpenSaveIdentical	Forced	same-meaning	4fb2ab4744a5	accepted	a block that mixes line endings is rewritten with the file's main one
 regressions#271	OpenSaveIdentical	Forced	same-meaning	c90602d764ca	accepted	a block that mixes line endings is rewritten with the file's main one
 regressions#340	OpenSaveIdentical	Forced	same-meaning	6e243afd0228	accepted	a block that mixes line endings is rewritten with the file's main one
+satteri-fuzz-regressions#174	OpenSaveIdentical	Forced	same-meaning	7c28b0efee9f	accepted	two runs of one style that touch are written as one run
 satteri-fuzz-regressions#272	OpenSaveIdentical	Forced	same-meaning	60ad94ffe67c	accepted	two runs of one style that touch are written as one run
 satteri-fuzz-regressions#273	OpenSaveIdentical	Forced	same-meaning	9568afa56045	accepted	two runs of one style that touch are written as one run
 satteri-fuzz-regressions#274	OpenSaveIdentical	Forced	same-meaning	91d34258549b	accepted	two runs of one style that touch are written as one run

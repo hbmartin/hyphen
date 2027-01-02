@@ -30,7 +30,15 @@ class ScreenshotTest {
      * Draws [markdown] at both text sizes, and [rightToLeft] right to left when given, and
      * compares each picture with the stored one of that name.
      */
-    private fun pictures(name: String, markdown: String, height: Int, rightToLeft: String? = null, rightToLeftHeight: Int = height) {
+    private fun pictures(
+        name: String,
+        markdown: String,
+        height: Int,
+        rightToLeft: String? = null,
+        rightToLeftHeight: Int = height,
+        // Twice the text size on the same narrow page wraps more lines.
+        largeHeight: Int = height * 2,
+    ) {
         assumeTrue(Screenshots.available, "The pinned fonts were not fetched")
         val problems = ArrayList<String>()
         fun one(pictureName: String, image: GreyImage) {
@@ -38,7 +46,7 @@ class ScreenshotTest {
             Screenshots.verify(pictureName, image)?.let(problems::add)
         }
         one(name, Screenshots.draw(markdown, WIDTH, height))
-        one("$name-large", Screenshots.draw(markdown, WIDTH, height * 2, textScale = 2f))
+        one("$name-large", Screenshots.draw(markdown, WIDTH, largeHeight, textScale = 2f))
         if (rightToLeft != null) {
             one("$name-rtl", Screenshots.draw(rightToLeft, WIDTH, rightToLeftHeight, rightToLeft = true))
         }
@@ -88,6 +96,47 @@ class ScreenshotTest {
         height = 290,
         rightToLeft = "- [ ] משימה\n- [x] נעשה\n1. [ ] ראשון\n2) [x] שני\n",
         rightToLeftHeight = 110,
+    )
+
+    @Test
+    fun addresses() = pictures(
+        name = "addresses",
+        markdown = """
+            Plain https://example.com/docs here.
+
+            Short www.example.com and ftp://not.a.link stay apart.
+
+            Mail user@example.com or <me@example.com> today.
+
+            In brackets <https://example.com/a> and [named](https://example.com/b).
+
+            **Bold www.example.com** and `code www.example.com` differ.
+        """.trimIndent() + "\n",
+        height = 300,
+        rightToLeft = "שלום www.example.com עולם\n\nדואר user@example.com כאן\n",
+        rightToLeftHeight = 90,
+        largeHeight = 1060,
+    )
+
+    @Test
+    fun strikethrough() = pictures(
+        name = "strikethrough",
+        markdown = """
+            One ~tilde~ strikes, and so do ~~two~~.
+
+            ~At the start~ of a line, and at the ~end~
+
+            But not ~~~three~~~, nor a lone ~ tilde.
+
+            Costs ~5 and ~10 today.
+
+            - [x] ~done and struck~
+            - *~both~* and **~~bold~~**
+        """.trimIndent() + "\n",
+        height = 250,
+        rightToLeft = "זה ~נמחק~ וגם ~~זה~~\n",
+        rightToLeftHeight = 50,
+        largeHeight = 600,
     )
 
     // ---- the comparison itself --------------------------------------------------------

@@ -143,6 +143,7 @@ internal object JetBrainsMarkdownEngine {
         )
 
         walkTopLevelBlocks(root, ctx)
+        linkEmailAddresses(ctx)
 
         if (triggerConfigs.isNotEmpty()) {
             TriggerMentionScanner.scan(
@@ -176,12 +177,16 @@ internal object JetBrainsMarkdownEngine {
             val insideSameStyle = span.style in NESTABLE_STYLES && (reach[span.style] ?: -1) >= span.end
             if (span.style in NESTABLE_STYLES) reach[span.style] = maxOf(reach[span.style] ?: -1, span.end)
             // The editor's own markers need no record: a span without one is saved with them.
-            // But without one they are never written around a line end, so a style that
-            // starts or ends with a line end keeps its record.
-            val isDefault = !insideSameStyle &&
-                origin == MarkdownSerializer.defaultMarkers(span.style, cleanText, cleanStart, cleanEnd) &&
-                !MarkdownSerializer.hasLineEndAtAnEdge(span.style, cleanText, cleanStart, cleanEnd)
-            span.copy(start = cleanStart, end = cleanEnd, origin = if (isDefault) null else origin)
+            // But markers are only written around a line end when the record says the file
+            // had them so, and a style that starts or ends with a line end keeps its record.
+            val kept = when {
+                MarkdownSerializer.hasLineEndAtAnEdge(span.style, cleanText, cleanStart, cleanEnd) ->
+                    origin.copy(aroundLineEnds = true)
+                !insideSameStyle &&
+                    origin == MarkdownSerializer.defaultMarkers(span.style, cleanText, cleanStart, cleanEnd) -> null
+                else -> origin
+            }
+            span.copy(start = cleanStart, end = cleanEnd, origin = kept)
         }
         val cleanCursor = deletionMapper.map(cursorPosition, cleanText.length)
 
@@ -212,6 +217,9 @@ internal object JetBrainsMarkdownEngine {
         /** Above zero while the text of a link is being walked. */
         var insideLink: Int = 0
 
+        /** The pieces of text that are only text, where e-mail addresses are looked for. */
+        val plain = Stretches()
+
         /** The markers around the text between [innerStart] and [innerEnd], as written. */
         fun origin(outerStart: Int, innerStart: Int, innerEnd: Int, outerEnd: Int): SpanOrigin =
             SpanOrigin(rawText.substring(outerStart, innerStart), rawText.substring(innerEnd, outerEnd))
@@ -238,6 +246,7 @@ internal object JetBrainsMarkdownEngine {
             val deletionsBefore = ctx.deletions.size
             val spansBefore = ctx.rawSpans.size
             val excludedBefore = ctx.excludedTriggerRanges.size
+            val plainBefore = ctx.plain.mark()
             val closedBefore: Set<MarkupStyle> =
                 if (ctx.closedStyles.isEmpty()) emptySet() else ctx.closedStyles.toSet()
 
@@ -249,6 +258,7 @@ internal object JetBrainsMarkdownEngine {
                 truncate(ctx.deletions, deletionsBefore)
                 truncate(ctx.rawSpans, spansBefore)
                 truncate(ctx.excludedTriggerRanges, excludedBefore)
+                ctx.plain.backTo(plainBefore)
                 ctx.closedStyles.retainAll(closedBefore)
                 if (block.startOffset < block.endOffset) {
                     ctx.excludedTriggerRanges += block.startOffset until block.endOffset
@@ -377,8 +387,7 @@ internal object JetBrainsMarkdownEngine {
             MarkdownElementTypes.EMPH ->
                 if (handleDelimited(node, ctx, 1, MarkupStyle.Italic, inBlockQuote, checkUnmatched = true)) return
 
-            GFMElementTypes.STRIKETHROUGH ->
-                if (handleDelimited(node, ctx, 2, MarkupStyle.Strikethrough, inBlockQuote, requiredMarker = "~~")) return
+            GFMElementTypes.STRIKETHROUGH -> if (handleStrikethrough(node, ctx, inBlockQuote)) return
 
             GFMElementTypes.HIGHLIGHT ->
                 if (handleDelimited(node, ctx, 2, MarkupStyle.Highlight, inBlockQuote)) return
@@ -400,6 +409,14 @@ internal object JetBrainsMarkdownEngine {
 
             GFMTokenTypes.GFM_AUTOLINK -> {
                 handleGfmAutolink(node, ctx)
+                return
+            }
+
+            MarkdownTokenTypes.EMAIL_AUTOLINK -> if (handleEmailInBrackets(node, ctx)) return
+
+            // Text, and a `*` or `_` that is no marker here: `a_b@example.com`.
+            MarkdownTokenTypes.TEXT, MarkdownTokenTypes.EMPH -> {
+                notePlain(ctx, node.startOffset, node.endOffset)
                 return
             }
 
@@ -454,15 +471,19 @@ internal object JetBrainsMarkdownEngine {
         val text = ctx.rawText
         val end = node.endOffset
         var i = node.startOffset
+        var plainFrom = i
         while (i < end - 1) {
             if (text[i] == '\\' && MarkdownProcessor.isEscapable(text[i + 1]) && ctx.escapes.readsAt(i)) {
                 addDeletion(ctx, i, i + 1)
                 ctx.rawSpans += MarkupStyleRange(MarkupStyle.Escaped, i + 1, i + 2)
+                notePlain(ctx, plainFrom, i)
                 i += 2
+                plainFrom = i
             } else {
                 i++
             }
         }
+        notePlain(ctx, plainFrom, end)
     }
 
     /** [text] with the character at each of [places] replaced by one that is never a marker. */
@@ -517,6 +538,22 @@ internal object JetBrainsMarkdownEngine {
         if (ctx.cursorPosition == end) ctx.closedStyles += style
         walkChildrenInRange(node, ctx, innerStart, innerEnd, inBlockQuote)
         return true
+    }
+
+    /**
+     * Struck text, written with two tildes on each side or, as GitHub also reads it, with
+     * one. The two sides must be alike: `~a~~` and `~~a~` are not struck.
+     */
+    private fun handleStrikethrough(node: ASTNode, ctx: WalkContext, inBlockQuote: Boolean): Boolean {
+        val text = ctx.rawText
+        val start = node.startOffset
+        val end = node.endOffset
+        if (text.startsWith("~~", start)) {
+            return handleDelimited(node, ctx, 2, MarkupStyle.Strikethrough, inBlockQuote, requiredMarker = "~~")
+        }
+        if (end - start <= 2 || text[end - 2] == '~') return false
+        if ((start > 0 && text[start - 1] == '~') || (end < text.length && text[end] == '~')) return false
+        return handleDelimited(node, ctx, 1, MarkupStyle.Strikethrough, inBlockQuote)
     }
 
     private fun walkChildrenInRange(
@@ -703,11 +740,131 @@ internal object JetBrainsMarkdownEngine {
         ctx.excludedTriggerRanges += start until end
         // An address inside a link's text is that link's text, not a second link.
         if (ctx.insideLink > 0) return
-        val url = ctx.rawText.substring(start, end)
-        if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
-            return
-        }
+        // `www.example.com` goes to `http://www.example.com`; the text stays as written.
+        // Other schemes (`ftp://`) are text.
+        val url = Addresses.bareAddressOf(ctx.rawText, start, end) ?: return
         ctx.rawSpans += MarkupStyleRange(MarkupStyle.Link(url), start, end)
+    }
+
+    /** `<user@example.com>`: the address without its brackets, as a link that writes mail. */
+    private fun handleEmailInBrackets(node: ASTNode, ctx: WalkContext): Boolean {
+        val start = node.startOffset - 1
+        val end = node.endOffset + 1
+        if (start < 0 || end > ctx.rawText.length || ctx.rawText[start] != '<' || ctx.rawText[end - 1] != '>') return false
+        if (ctx.insideLink > 0) return false
+        ctx.excludedTriggerRanges += start until end
+        addDeletion(ctx, start, start + 1)
+        addDeletion(ctx, end - 1, end)
+        val style = MarkupStyle.Link("mailto:" + ctx.rawText.substring(node.startOffset, node.endOffset))
+        ctx.rawSpans += MarkupStyleRange(style, start + 1, end - 1, ctx.origin(start, start + 1, end - 1, end))
+        if (ctx.cursorPosition == end) ctx.closedStyles += style
+        return true
+    }
+
+    /**
+     * Notes a piece of text that is only text: no marker, no code, no address, no raw
+     * block. E-mail addresses are looked for in these pieces once the whole text is read.
+     * A character that was written with a backslash ends a piece, so it is in no address.
+     */
+    private fun notePlain(ctx: WalkContext, start: Int, end: Int) {
+        if (start >= end || ctx.insideLink > 0) return
+        var from = start
+        if (ctx.escapes.shielded.isNotEmpty()) {
+            for (i in start until end) {
+                if (ctx.escapes.isShielded(i)) {
+                    ctx.plain.add(from, i)
+                    from = i + 1
+                }
+            }
+        }
+        ctx.plain.add(from, end)
+    }
+
+    /**
+     * Makes a link of every e-mail address in the text that is only text, as GitHub does:
+     * `user@example.com` goes to `mailto:user@example.com`.
+     */
+    private fun linkEmailAddresses(ctx: WalkContext) {
+        val text = ctx.rawText
+        ctx.plain.forEachRun { runStart, runEnd ->
+            var from = runStart
+            var at = indexOfAt(text, from, runEnd)
+            while (at != -1) {
+                val found = Addresses.emailAround(text, at, from, runEnd)
+                if (found == null) {
+                    at = indexOfAt(text, at + 1, runEnd)
+                    continue
+                }
+                val end = found.last + 1
+                ctx.excludedTriggerRanges += found.first until end
+                ctx.rawSpans += MarkupStyleRange(MarkupStyle.Link("mailto:" + text.substring(found.first, end)), found.first, end)
+                from = end
+                at = indexOfAt(text, end, runEnd)
+            }
+        }
+    }
+
+    private fun indexOfAt(text: String, from: Int, to: Int): Int {
+        for (i in from until to) if (text[i] == '@') return i
+        return -1
+    }
+
+    /** Stretches of text as start and end pairs; stretches that touch are one. */
+    internal class Stretches {
+        private var bounds = IntArray(16)
+        private var size = 0
+        private var sorted = true
+
+        /** Stretches below this place are not made longer: a mark was taken after them. */
+        private var closedBelow = 0
+
+        /** How much is held now, to give to [backTo]. */
+        fun mark(): Int {
+            closedBelow = size
+            return size
+        }
+
+        /** Forgets what was added after [mark] was taken. */
+        fun backTo(mark: Int) {
+            if (mark < size) size = mark
+        }
+
+        fun add(start: Int, end: Int) {
+            if (start >= end) return
+            if (size > closedBelow && bounds[size - 1] == start) {
+                bounds[size - 1] = end
+                return
+            }
+            if (size > 0 && start < bounds[size - 1]) sorted = false
+            if (size + 2 > bounds.size) bounds = bounds.copyOf(bounds.size * 2)
+            bounds[size++] = start
+            bounds[size++] = end
+        }
+
+        /** Calls [use] for each stretch in rising order, with touching stretches joined. */
+        fun forEachRun(use: (start: Int, end: Int) -> Unit) {
+            if (size == 0) return
+            val pairs = if (sorted) {
+                bounds
+            } else {
+                val order = (0 until size / 2).sortedBy { bounds[it * 2] }
+                IntArray(size) { bounds[order[it / 2] * 2 + it % 2] }
+            }
+            var start = pairs[0]
+            var end = pairs[1]
+            var i = 2
+            while (i < size) {
+                if (pairs[i] <= end) {
+                    if (pairs[i + 1] > end) end = pairs[i + 1]
+                } else {
+                    use(start, end)
+                    start = pairs[i]
+                    end = pairs[i + 1]
+                }
+                i += 2
+            }
+            use(start, end)
+        }
     }
 
     private fun handleBlockQuote(node: ASTNode, ctx: WalkContext) {

@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.text.TextRange
+import com.denser.hyphen.markdown.Addresses
 import com.denser.hyphen.markdown.CodeFenceInfo
 import com.denser.hyphen.markdown.CodeFenceUtils
 import com.denser.hyphen.markdown.MarkdownProcessor
@@ -598,11 +599,8 @@ class HyphenTextState internal constructor(
         }
     }
 
-    private fun isBareAddressIn(text: CharSequence, span: MarkupStyleRange): Boolean {
-        val url = (span.style as? MarkupStyle.Link)?.url ?: return false
-        return isWrittenBare(span) && MarkdownSerializer.isBareAutolinkUrl(url) && span.end <= text.length &&
-            span.end - span.start == url.length && text.regionMatches(span.start, url, 0, url.length)
-    }
+    private fun isBareAddressIn(text: CharSequence, span: MarkupStyleRange): Boolean =
+        MarkdownSerializer.isAddressByItsText(span, text)
 
     /**
      * False for a link the file wrote with brackets, `[text](address)`. Such a link keeps
@@ -987,6 +985,8 @@ class HyphenTextState internal constructor(
         }
         var updatedSpans: List<MarkupStyleRange>
         var newRawBlocks: List<MarkupStyleRange> = emptyList()
+        // Where typed markers were taken out of the text, in the text without them.
+        var markersTakenAt: IntArray? = null
 
         if (markdownResult != null) {
             val rangeEnd = if (parseRange != null) {
@@ -1013,6 +1013,9 @@ class HyphenTextState internal constructor(
 
             var baseSpans = if (markdownResult.rawDeletions.isNotEmpty()) {
                 val deletionMapper = MarkdownProcessor.DeletionMapper(markdownResult.rawDeletions)
+                markersTakenAt = IntArray(markdownResult.rawDeletions.size) {
+                    deletionMapper.map(markdownResult.rawDeletions[it].first, cleanLen)
+                }
                 shiftedToNewText.mapNotNull { span ->
                     val mappedStart = deletionMapper.map(span.start, cleanLen)
                     val mappedEnd = deletionMapper.map(span.end, cleanLen)
@@ -1213,8 +1216,161 @@ class HyphenTextState internal constructor(
             }
         }
 
-        val settled = withoutRawAcrossHeadingEdges(SpanManager.consolidateSpans(finalSpans), bufferStr)
+        // What was read again: the lines of the change, or everything.
+        val rereadFrom = if (parseRange == null) 0 else minOf(parseRange.first, changeOrigin, buffer.selection.start)
+        val rereadTo = if (parseRange == null) bufferStr.length else maxOf(parseRange.last + 1, changeOrigin, buffer.selection.start)
+        val settled = withAddressesAsAFileHasThem(
+            withoutRawAcrossHeadingEdges(SpanManager.consolidateSpans(finalSpans), bufferStr),
+            bufferStr,
+            rereadFrom.coerceIn(0, bufferStr.length),
+            rereadTo.coerceIn(0, bufferStr.length),
+            alsoAt = markersTakenAt,
+        )
         replaceSpans(if (newRawBlocks.isEmpty()) settled else writeSwallowedStylesAsSource(buffer, settled, newRawBlocks))
+    }
+
+    /**
+     * [spans] with the addresses next to the edge of a style as a file has them, in the
+     * paragraphs from [from] to [to].
+     *
+     * The editor finds addresses by reading its own text, and that text has no markers.
+     * In the file `x**a@b.co**` the address is `a@b.co`; in the text `xa@b.co` it is all
+     * seven characters. In `x**https://a.co**` the address is a link, and in the text
+     * `xhttps://a.co` there is none. So a paragraph in which a word with an address in it
+     * is cut by the edge of a style is written as it would be saved and read the way a
+     * file is, and the links that are links by their text are taken from that reading.
+     *
+     * @param everyParagraph Read every paragraph that may hold an address, not only those
+     * where a style cuts one. Taking a style off leaves no edge behind to find.
+     * @param alsoAt Places to look at besides the edges of styles: where typed markers were
+     * taken out of the text. `www.a*i*.co` typed inside italic text is read as the address
+     * `www.a` while its stars are there, and leaves no edge once they are gone.
+     */
+    private fun withAddressesAsAFileHasThem(
+        spans: List<MarkupStyleRange>,
+        text: CharSequence,
+        from: Int,
+        to: Int,
+        everyParagraph: Boolean = false,
+        alsoAt: IntArray? = null,
+    ): List<MarkupStyleRange> {
+        if (everyParagraph) {
+            val current = text.toString()
+            var result = spans
+            var at = from
+            while (true) {
+                val (start, end) = paragraphAround(current, at, at)
+                result = withAddressesAsAFileHasThemIn(result, current, start, end)
+                if (end >= to) break
+                at = maxOf(at, end) + 1
+            }
+            return result
+        }
+
+        // Most keys are typed where no style cuts an address, so each edge is looked at
+        // before anything is copied or written.
+        var current: String? = null
+        var result = spans
+        var doneFrom = -1
+        var doneTo = -1
+        fun look(span: MarkupStyleRange?, edge: Int) {
+            if (edge < from || edge > to || (edge in doneFrom..doneTo)) return
+            if (span != null && !hasMarkers(span.style)) return
+            if (!cutsAWordWithAnAddress(text, edge) || (span != null && isBareAddressIn(text, span))) return
+            val whole = current ?: text.toString().also { current = it }
+            val (start, end) = paragraphAround(whole, edge, edge)
+            result = withAddressesAsAFileHasThemIn(result, whole, start, end)
+            // Edges come in no order, but those of one paragraph mostly come together.
+            doneFrom = start
+            doneTo = end
+        }
+        for (span in spans) {
+            look(span, span.start)
+            look(span, span.end)
+        }
+        if (alsoAt != null) for (place in alsoAt) look(null, place)
+        return result
+    }
+
+    private fun withAddressesAsAFileHasThemIn(
+        spans: List<MarkupStyleRange>,
+        current: String,
+        start: Int,
+        end: Int,
+    ): List<MarkupStyleRange> {
+        if (start >= end || !mayHoldAnAddress(current, start, end)) return spans
+        val inside = spansInside(spans, start, end) ?: return spans
+        val run = current.substring(start, end)
+
+        val (byText, others) = inside.partition { it.origin == null && isBareAddressIn(run, it) }
+        val links = others.filter { it.style is MarkupStyle.Link }
+        // Which markers the paragraph is saved with depends on what reads back, and what
+        // reads back depends on the markers. The first way of writing it that reads back
+        // as its text and styles, with whatever addresses are links in that reading, says
+        // which addresses are links.
+        for (written in writings(run, others)) {
+            val read = try {
+                readFile(written)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                continue
+            }
+            if ((read?.cleanText ?: written) != run) continue
+            val readSpans = if (read == null) emptyList() else SpanManager.consolidateSpans(read.newSpans)
+            val found = readSpans.filter { link ->
+                link.origin == null && isBareAddressIn(run, link) && links.none { it.start < link.end && it.end > link.start }
+            }
+            if (comparableSpans(readSpans, run) != comparableSpans(others + found, run)) continue
+            if (found.size == byText.size && found.containsAll(byText)) return spans
+            val kept = spans.filterNot { span ->
+                span.start >= start && span.end <= end && span.origin == null && isBareAddressIn(current, span)
+            }
+            return kept + found.map { it.copy(start = start + it.start, end = start + it.end) }
+        }
+        // No way of writing it reads back: left as it is, for the save check to report.
+        return spans
+    }
+
+    /** The ways an edited block may be written, in the order [writeRun] tries them. */
+    private fun writings(text: String, spans: List<MarkupStyleRange>): Sequence<String> = sequence {
+        val serializer = MarkdownSerializer
+        if (spans.any { it.origin != null }) {
+            yield(serializer.serialize(text, spans, MarkdownSerializer.Markers.AsWritten, MarkdownSerializer.Placement.AsStyled))
+        }
+        yield(serializer.serialize(text, spans, MarkdownSerializer.Markers.Checked, MarkdownSerializer.Placement.AsStyled))
+        yield(serializer.serialize(text, spans, MarkdownSerializer.Markers.Checked))
+        yield(serializer.serialize(text, spans, MarkdownSerializer.Markers.Own))
+        yield(serializer.serialize(text, spans, MarkdownSerializer.Markers.Checked, MarkdownSerializer.Placement.EveryLine))
+    }
+
+    /** Every address has one of these in it: a scheme, `www.` or an `@`. */
+    private fun mayHoldAnAddress(text: CharSequence, start: Int, end: Int): Boolean {
+        for (i in start until end) {
+            when (text[i]) {
+                '@' -> return true
+                ':' -> if (i + 2 < end && text[i + 1] == '/' && text[i + 2] == '/') return true
+                'w', 'W' -> if (i + 3 < end && text[i + 3] == '.' && (text[i + 1] == 'w' || text[i + 1] == 'W') &&
+                    (text[i + 2] == 'w' || text[i + 2] == 'W')
+                ) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    /**
+     * True when [edge], where a style starts or ends, stands inside a word of [text] that
+     * may hold an address: the marker written there changes what a file reads around it.
+     */
+    private fun cutsAWordWithAnAddress(text: CharSequence, edge: Int): Boolean {
+        if (edge <= 0 || edge >= text.length || text[edge - 1].isWhitespace() || text[edge].isWhitespace()) return false
+        var wordStart = edge
+        while (wordStart > 0 && !text[wordStart - 1].isWhitespace()) wordStart--
+        var wordEnd = edge
+        while (wordEnd < text.length && !text[wordEnd].isWhitespace()) wordEnd++
+        return mayHoldAnAddress(text, wordStart, wordEnd)
     }
 
     /**
@@ -1579,7 +1735,8 @@ class HyphenTextState internal constructor(
             if (preserve) listOf(span) else SpanManager.subtractRange(span, selStart, selEnd)
         }
 
-        replaceSpans(SpanManager.consolidateSpans(withAddressesLeftBare(updatedSpans, selStart, selEnd)))
+        val cleared = SpanManager.consolidateSpans(withAddressesLeftBare(updatedSpans, selStart, selEnd))
+        replaceSpans(withAddressesAsAFileHasThem(cleared, text, selStart, selEnd, everyParagraph = true))
         clearPendingOverrides()
         selectionManager.clear()
     }
@@ -1616,7 +1773,7 @@ class HyphenTextState internal constructor(
     ): List<MarkupStyleRange> {
         if (start >= end) return spans
         val run = current.substring(start, end)
-        if (!run.contains("://")) return spans
+        if (!mayHoldAnAddress(run, 0, run.length)) return spans
         val inside = spansInside(spans, start, end) ?: return spans
         val read = try {
             readFile(writeRun(run, inside))
@@ -2019,8 +2176,19 @@ class HyphenTextState internal constructor(
         } else {
             mappedBase
         }
-        val merged = SpanManager.consolidateSpans(SpanManager.mergeSpans(filteredBase, result.newSpans, textAfter))
-        return withoutRawAcrossHeadingEdges(SpanManager.refreshRawBlocks(merged, textAfter), textAfter)
+        // An address is a link because of its text, and raw text has no links.
+        val rawBlocks = result.newSpans.filter { it.style is MarkupStyle.Passthrough }
+        val keptBase = if (rawBlocks.isEmpty()) {
+            filteredBase
+        } else {
+            filteredBase.filterNot { span ->
+                span.style is MarkupStyle.Link && rawBlocks.any { it.start <= span.start && it.end >= span.end } &&
+                    isBareAddressIn(textAfter, span)
+            }
+        }
+        val merged = SpanManager.consolidateSpans(SpanManager.mergeSpans(keptBase, result.newSpans, textAfter))
+        val settled = withoutRawAcrossHeadingEdges(SpanManager.refreshRawBlocks(merged, textAfter), textAfter)
+        return withAddressesAsAFileHasThem(settled, textAfter, 0, textAfter.length)
     }
 
     private fun replaceSpanInternal(
@@ -2737,7 +2905,11 @@ class HyphenTextState internal constructor(
             }
         }
 
-        val settled = SpanManager.consolidateSpans(newSpans)
+        // A style put on part of an address, or taken off it, moves the markers a file
+        // has inside the address, and with them what is an address there.
+        val settled = SpanManager.consolidateSpans(newSpans).let {
+            if (isHeading) it else withAddressesAsAFileHasThem(it, text, selStart, selEnd, everyParagraph = true)
+        }
         if (!isHeading && !savesAsShown(settled, selStart, selEnd) && savesAsShown(_spans, selStart, selEnd)) {
             return false
         }
@@ -2946,22 +3118,25 @@ class HyphenTextState internal constructor(
         val changedStart = shared
         val changedEnd = previousText.length - sharedEnd
 
-        return spans.filterNot { span ->
+        return spans.mapNotNull { span ->
             val style = span.style
-            if (style !is MarkupStyle.Link) return@filterNot false
-            // Typing next to a bare URL can lengthen it, so a change that only touches it
-            // counts. An address written in angle brackets ends at its bracket: only a
-            // change inside it counts.
-            val touched = if (span.origin?.open == "<") {
-                changedStart < span.end && changedEnd > span.start
-            } else {
-                span.start <= changedEnd && span.end >= changedStart
+            if (style !is MarkupStyle.Link) return@mapNotNull span
+            if (span.origin?.open == "<") {
+                // An address written in angle brackets ends at its bracket: only a change
+                // inside it counts. Its brackets go with it, and the reading that follows
+                // says what the text is now.
+                val touched = changedStart < span.end && changedEnd > span.start
+                return@mapNotNull if (touched && MarkdownSerializer.isAddressByItsText(span, previousText)) null else span
             }
-            touched &&
-                isWrittenBare(span) &&
-                span.end <= previousText.length &&
-                MarkdownSerializer.isBareAutolinkUrl(style.url) &&
-                sliceEquals(previousText, span.start, span.end, style.url)
+            // Where a bare address ends depends on what follows it: `www.a.` is a link to
+            // `www.a`, and a letter typed after the period makes it `www.a.c`. So any
+            // change in the run of characters around the address counts.
+            var reachStart = span.start
+            while (reachStart > 0 && !previousText[reachStart - 1].isWhitespace()) reachStart--
+            var reachEnd = span.end.coerceAtMost(previousText.length)
+            while (reachEnd < previousText.length && !previousText[reachEnd].isWhitespace()) reachEnd++
+            val touched = reachStart <= changedEnd && reachEnd >= changedStart
+            if (touched && MarkdownSerializer.isAddressByItsText(span, previousText)) null else span
         }
     }
 

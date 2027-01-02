@@ -147,7 +147,23 @@ class MarkerPlacementTest {
         assertEquals("*it *", saveAsStyled("it ", span(MarkupStyle.Italic, 0, 3)))
         assertEquals("**one\n\ntwo**", saveAsStyled("one\n\ntwo", span(MarkupStyle.Bold, 0, 8)))
         // A code span the file wrote with line ends inside it is kept whole that way.
-        assertEquals("`\nfoo\n`", saveAsStyled("\nfoo\n", span(MarkupStyle.InlineCode, 0, 5, SpanOrigin("`", "`"))))
+        assertEquals(
+            "`\nfoo\n`",
+            saveAsStyled("\nfoo\n", span(MarkupStyle.InlineCode, 0, 5, SpanOrigin("`", "`", aroundLineEnds = true))),
+        )
+    }
+
+    @Test
+    fun markersKeptFromAFileAreNotWrittenAroundALineEndTheFileDidNotHaveThere() {
+        // The link keeps its title from the file. Its text got the line end from an edit.
+        val titled = SpanOrigin("[", "](u \"t\")")
+        assertEquals("[ex](u \"t\")\n\nab", saveAsStyled("ex\n\nab", span(MarkupStyle.Link("u"), 0, 3, titled)))
+        assertEquals("``ex``\n\nab", saveAsStyled("ex\n\nab", span(MarkupStyle.InlineCode, 0, 3, SpanOrigin("``", "``"))))
+        assertEquals(
+            "[ex\n](u \"t\")\nab",
+            saveAsStyled("ex\n\nab", span(MarkupStyle.Link("u"), 0, 3, titled.copy(aroundLineEnds = true))),
+            "the file had it so",
+        )
     }
 
     @Test

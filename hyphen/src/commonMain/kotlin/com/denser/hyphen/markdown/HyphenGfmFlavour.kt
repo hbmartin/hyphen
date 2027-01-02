@@ -2,6 +2,7 @@ package com.denser.hyphen.markdown
 
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.flavours.commonmark.CommonMarkMarkerProcessor
+import org.intellij.markdown.flavours.gfm.GFMElementTypes
 import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.flavours.gfm.GFMTokenTypes
 import org.intellij.markdown.flavours.gfm.HighlightDelimiterParser
@@ -48,10 +49,40 @@ internal class HyphenGfmFlavour : GFMFlavourDescriptor(
             AutolinkParser(listOf(MarkdownTokenTypes.AUTOLINK, GFMTokenTypes.GFM_AUTOLINK)),
             EmphasisLikeParser(
                 ClosesAfterEscapedMarker(EmphStrongDelimiterParser()) { marker -> marker == '*' },
-                ClosesAfterEscapedMarker(StrikeThroughDelimiterParser()) { true },
+                ClosesAfterEscapedMarker(WithFirstTilde(StrikeThroughDelimiterParser())) { true },
                 ClosesAfterEscapedMarker(HighlightDelimiterParser()) { true },
             ),
         )
+    }
+
+    /**
+     * The library's strikethrough parser, which never looks at the first marker of a
+     * paragraph: `~~two~~` is found from its second tilde, and `~one~` at the start of a
+     * paragraph is not found at all. This looks at that marker too.
+     */
+    private class WithFirstTilde(private val parser: DelimiterParser) : DelimiterParser() {
+        override fun scan(tokens: TokensCache, iterator: TokensCache.Iterator, delimiters: MutableList<Info>): Int =
+            parser.scan(tokens, iterator, delimiters)
+
+        override fun process(
+            tokens: TokensCache,
+            iterator: TokensCache.Iterator,
+            delimiters: MutableList<Info>,
+            result: SequentialParser.ParsingResultBuilder,
+        ) {
+            parser.process(tokens, iterator, delimiters, result)
+            val first = delimiters.firstOrNull() ?: return
+            if (first.tokenType != GFMTokenTypes.TILDE || first.closerIndex == -1) return
+            // Already part of a pair of tildes found from the second one.
+            val second = delimiters.getOrNull(1)
+            if (second != null && second.tokenType == GFMTokenTypes.TILDE && second.closerIndex != -1 &&
+                EmphStrongDelimiterParser.areAdjacentSameMarkers(delimiters, 1, second.closerIndex)
+            ) {
+                return
+            }
+            val closer = delimiters[first.closerIndex]
+            result.withNode(SequentialParser.Node(first.position..closer.position + 1, GFMElementTypes.STRIKETHROUGH))
+        }
     }
 
     /**

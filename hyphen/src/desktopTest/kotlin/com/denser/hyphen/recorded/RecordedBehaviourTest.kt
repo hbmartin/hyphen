@@ -1,5 +1,6 @@
 package com.denser.hyphen.recorded
 
+import com.denser.hyphen.model.SpanOrigin
 import com.denser.hyphen.random.Chooser
 import com.denser.hyphen.random.ScriptGen
 import com.denser.hyphen.state.HyphenTextState
@@ -130,7 +131,7 @@ class RecordedBehaviourTest {
         append("caret  ").append(state.selection.start).append("..").append(state.selection.end).append('\n')
         append("styles ")
         state.spans
-            .map { "${it.style}@${it.start}..${it.end}" + (it.origin?.let { o -> "{$o}" } ?: "") }
+            .map { "${it.style}@${it.start}..${it.end}" + (it.origin?.let { o -> "{${shown(o)}}" } ?: "") }
             .sorted()
             .joinTo(this, ", ")
         append('\n')
@@ -152,6 +153,10 @@ class RecordedBehaviourTest {
 
     private fun recordedDir(): File =
         File(System.getProperty("hyphen.recorded.dir") ?: error("hyphen.recorded.dir is not set"))
+
+    /** The markers as the traces have always shown them, with the line-end record only where it is set. */
+    private fun shown(origin: SpanOrigin): String =
+        "SpanOrigin(open=${origin.open}, close=${origin.close}" + (if (origin.aroundLineEnds) ", aroundLineEnds=true)" else ")")
 
     private companion object {
         const val CASES_PER_BATCH = 250

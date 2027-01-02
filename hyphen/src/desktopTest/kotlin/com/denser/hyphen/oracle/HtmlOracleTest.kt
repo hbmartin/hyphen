@@ -59,4 +59,28 @@ class HtmlOracleTest {
         differ("_a_*b*\n", "*a*b\n")
         differ("_a_**b**\n", "*ab*\n")
     }
+
+    @Test
+    fun whichStyleIsInsideWhichDoesNotCount() {
+        same("~_a_~_b_", "*~a~b*")
+        same("***a**b*", "**_a_**_b_")
+        same("**_a_**", "_**a**_")
+        same("~~*a*~~*b*", "*~~a~~b*")
+        differ("~_a_~_b_", "*~a~ b*")
+        differ("~_a_~_b_", "~*ab*~")
+        differ("**_a_** b", "_a_ **b**")
+    }
+
+    @Test
+    fun stylesInsideALinkAreOrderedInsideIt() {
+        same("[**_a_**](u)", "[_**a**_](u)")
+        same("[~~**a**~~](u)", "[**~~a~~**](u)")
+        differ("**[a](u)**", "[a](u)")
+        differ("[**a**](u) **b**", "**[a](u) b**")
+    }
+
+    @Test
+    fun aLineEndBetweenTwoRunsKeepsThemApart() {
+        differ("*a*\n*b*", "*a\nb*")
+    }
 }
