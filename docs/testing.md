@@ -240,7 +240,7 @@ PIT changes the compiled library one small step at a time and reports the change
 ./gradlew :hyphen:mutationTest -Pmutation.tests=unit '-Pmutation.classes=com.denser.hyphen.state.SpanManager*'
 ```
 
-It covers `markdown` and `state`. Left out by name are the mention scanners and the mention functions of the state, which the e-ink editor does not use, and the Compose function that only remembers a state. The report is `hyphen/build/reports/pitest/index.html`. The aim is 80% per file. Some changes are in code the Kotlin compiler adds, so survivors are read, not chased to zero.
+It covers `markdown`, `state` and `document`. Of the tests for notes in sections only the unit tests take part: the model test is random and the corpus test reads every input. Left out by name are the mention scanners and the mention functions of the state, which the e-ink editor does not use, and the Compose function that only remembers a state. The report is `hyphen/build/reports/pitest/index.html`. The aim is 80% per file. Some changes are in code the Kotlin compiler adds, so survivors are read, not chased to zero.
 
 Which tests get to notice a change:
 

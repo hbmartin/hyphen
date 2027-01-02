@@ -312,7 +312,7 @@ dependencies {
 
 tasks.register<JavaExec>("mutationTest") {
     group = "verification"
-    description = "Runs PIT mutation testing over the markdown and state packages."
+    description = "Runs PIT mutation testing over the markdown, state and document packages."
     dependsOn("desktopTestClasses", fetchCorpus)
     classpath = pitest
     mainClass.set("org.pitest.mutationtest.commandline.MutationCoverageReport")
@@ -321,13 +321,14 @@ tasks.register<JavaExec>("mutationTest") {
     val mainClasses = kotlin.targets.getByName("desktop").compilations.getByName("main").output.classesDirs
     val reportDir = layout.buildDirectory.dir("reports/pitest")
     val targetClasses = providers.gradleProperty("mutation.classes")
-        .orElse("com.denser.hyphen.markdown.*,com.denser.hyphen.state.*")
+        .orElse("com.denser.hyphen.markdown.*,com.denser.hyphen.state.*,com.denser.hyphen.document.*")
     // "unit" is the hand-written tests. "checked" adds fixtures and saved failures, which
     // are quick. "all" adds the recorded behaviour of generated edits, which notices a
     // change but does not judge it. "corpus" also adds the GFM specification; it takes
     // over an hour, because PIT reruns every test that touches a changed line. The larger
     // corpus tiers and the random tests stay out: they are too slow or not repeatable.
-    val unitTests = "com.denser.hyphen.markdown.*,com.denser.hyphen.state.*,com.denser.hyphen.ui.*,com.denser.hyphen.testing.*"
+    val unitTests = "com.denser.hyphen.markdown.*,com.denser.hyphen.state.*,com.denser.hyphen.ui.*," +
+        "com.denser.hyphen.testing.*,com.denser.hyphen.document.*"
     val checkedTests = "$unitTests,com.denser.hyphen.fixtures.*"
     val allTests = "$checkedTests,com.denser.hyphen.recorded.*"
     val corpusTests = "$allTests,com.denser.hyphen.corpus.CorpusTest"
@@ -356,7 +357,11 @@ tasks.register<JavaExec>("mutationTest") {
                 "corpus" -> corpusTests
                 else -> allTests
             },
-            "--excludedTestClasses", "com.denser.hyphen.corpus.CorpusTest\$*",
+            // Of the tests for notes in sections only the unit tests: the model test is
+            // random and runs for a set time, the corpus test reads every input.
+            "--excludedTestClasses",
+            "com.denser.hyphen.corpus.CorpusTest\$*,com.denser.hyphen.document.SectionModelTest*," +
+                "com.denser.hyphen.document.SectionCorpusTest*,com.denser.hyphen.document.TrySections*",
             // Left out of the library code that is changed: mentions (not used by the
             // e-ink editor) and the Compose function that only remembers a state.
             "--excludedMethods",
