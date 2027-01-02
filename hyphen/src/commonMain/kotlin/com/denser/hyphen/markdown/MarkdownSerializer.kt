@@ -4,6 +4,7 @@ import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.model.SpanOrigin
 import com.denser.hyphen.model.StyleSets
+import com.denser.hyphen.state.BlockStyleManager
 
 object MarkdownSerializer {
     private class Insertion(
@@ -571,6 +572,9 @@ object MarkdownSerializer {
             i++
             skipSpaces()
         }
+        // A marker the editor knows, with its checkbox wherever that stands after it.
+        val item = if (i < lineEnd && text[i] != '•') BlockStyleManager.listPrefix(text, i, lineEnd) else null
+        if (item != null) return i + item.length
         if (i + 1 < lineEnd && (text[i] == '-' || text[i] == '*' || text[i] == '+') && (text[i + 1] == ' ' || text[i + 1] == '\t')) {
             i += 2
         } else {

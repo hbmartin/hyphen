@@ -356,14 +356,16 @@ class MarkdownProcessorTest {
 
     @Test
     fun `lists, checkboxes, unicode bullets, and paren ordered lists adhere to invariants`() {
-        val text = "• Unicode\n  - [x] Done\n    continued\n1) Paren ignored\n1. Dot ordered"
+        // Upstream ignored `1)`; it is a numbered list in Markdown, and is one here now.
+        val text = "• Unicode\n  - [x] Done\n    continued\n1) Paren ordered\n1. Dot ordered"
         val res = MarkdownProcessor.process(text, cursorPosition = 0)
         assertNotNull(res)
         assertEquals(text, res.cleanText)
         assertEquals(1, res.newSpans.count { it.style == MarkupStyle.BulletList && it.start == 0 && it.end == 9 })
         assertEquals(1, res.newSpans.count { it.style == MarkupStyle.CheckboxChecked && it.start == 12 && it.end == 22 })
+        assertEquals(1, res.newSpans.count { it.style == MarkupStyle.OrderedList && it.start == 37 && it.end == 53 })
         assertEquals(1, res.newSpans.count { it.style == MarkupStyle.OrderedList && it.start == 54 })
-        assertEquals(1, res.newSpans.count { it.style == MarkupStyle.OrderedList })
+        assertEquals(2, res.newSpans.count { it.style == MarkupStyle.OrderedList })
     }
 
     @Test

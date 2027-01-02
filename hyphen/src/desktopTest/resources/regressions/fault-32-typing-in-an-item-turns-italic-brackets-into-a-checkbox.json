@@ -1,0 +1,12 @@
+{
+  "id": "fault-32-typing-in-an-item-turns-italic-brackets-into-a-checkbox",
+  "foundBy": "recorded behaviour, when a whole list was first re-read after a marker changed",
+  "rule": "MatchesFreshLoad",
+  "kind": "styles",
+  "note": "The item's text is an italic run that starts with [x]. On screen the line reads `- [x] a b`, and when a letter was typed in it the editor read that text again and made the item a ticked task item. The file has `_[x]`, which is no checkbox, so the same file opened again shows a plain item.",
+  "userReachable": "yes",
+  "source": "- one\n- _[x] a b_\n",
+  "script": [
+    "insert 13 \"z\""
+  ]
+}

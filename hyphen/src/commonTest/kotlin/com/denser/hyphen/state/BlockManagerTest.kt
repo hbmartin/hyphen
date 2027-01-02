@@ -334,13 +334,14 @@ class BlockStyleManagerTest {
     }
 
     @Test
-    fun `hasBlockStyle and prefix helpers support alternate bullets, and reject 1) paren lists`() {
-        val text = "• Unicode bullet\n* [x] Checked star\n> Plain quote\n1) Not dot ordered"
+    fun `hasBlockStyle and prefix helpers support alternate bullets and 1) paren lists`() {
+        // Upstream refused `1)`; it is a numbered list in Markdown, and is one here now.
+        val text = "• Unicode bullet\n* [x] Checked star\n> Plain quote\n1) Paren ordered"
 
         assertTrue(BlockStyleManager.hasBlockStyle(text, TextRange(3), MarkupStyle.BulletList))
         assertTrue(BlockStyleManager.hasBlockStyle(text, TextRange(20), MarkupStyle.CheckboxChecked))
         assertTrue(BlockStyleManager.hasBlockStyle(text, TextRange(40), MarkupStyle.Blockquote))
-        assertFalse(BlockStyleManager.hasBlockStyle(text, TextRange(55), MarkupStyle.OrderedList))
+        assertTrue(BlockStyleManager.hasBlockStyle(text, TextRange(55), MarkupStyle.OrderedList))
     }
 
     @Test

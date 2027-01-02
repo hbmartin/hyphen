@@ -58,7 +58,12 @@ internal object SmartParseRange {
         }
         if (overlapsPassthrough) return null
 
-        if (isNewlineInsertion || deletedNewlines) {
+        // A line that became a list item, or stopped being one, changes what the lines
+        // after it are: `2. two` is an item after `1. one` and plain text after `1.a one`.
+        val listItemChanged = (BlockStyleManager.listPrefix(trimmedNew) != null) !=
+            (BlockStyleManager.listPrefix(trimmedPrev) != null)
+
+        if (isNewlineInsertion || deletedNewlines || listItemChanged) {
             if (newIsQuote || prevIsQuote) return null
             var blockStart = lineStart
             while (blockStart > 0) {

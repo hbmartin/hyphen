@@ -1,0 +1,12 @@
+{
+  "id": "fault-32-typing-in-an-item-turns-spaced-italic-brackets-into-a-checkbox",
+  "foundBy": "recorded behaviour, when a whole list was first re-read after a marker changed",
+  "rule": "MatchesFreshLoad",
+  "kind": "styles",
+  "note": "The same when the brackets stand three spaces after the bullet.",
+  "userReachable": "yes",
+  "source": "-   _[x] a b_\n",
+  "script": [
+    "insert 10 \"z\""
+  ]
+}

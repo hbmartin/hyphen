@@ -51,16 +51,66 @@ internal object BlockStyleManager {
         return lineStarts
     }
 
+    /**
+     * What a list line starts with, measured from the first character after its indent.
+     *
+     * The marker is `-`, `*` or `+` (or the bullet the editor draws), or a number followed
+     * by `.` or `)`. A task item has a checkbox after it: one to four spaces, then `[ ]`,
+     * `[x]` or `[X]`, then a space.
+     */
+    internal class ListPrefix(
+        /** The characters of the marker itself: one for a bullet, the digits and `.` or `)` for a number. */
+        val markerLength: Int,
+        val ordered: Boolean,
+        /** Where the `[` of the checkbox is, or -1 for an item without one. */
+        val boxStart: Int,
+        val checked: Boolean,
+        /** The whole prefix, with the space that ends it. */
+        val length: Int,
+    ) {
+        val hasCheckbox: Boolean get() = boxStart >= 0
+
+        /** The marker with the space after it, as an item without a checkbox has it. */
+        val markerPrefixLength: Int get() = markerLength + 1
+    }
+
+    internal fun isBulletMarker(c: Char): Boolean = c == '-' || c == '*' || c == '+' || c == '•'
+
+    internal fun isOrderedDelimiter(c: Char): Boolean = c == '.' || c == ')'
+
+    /** The list prefix of the line that holds `text[start until end]`, which starts after the indent. */
+    internal fun listPrefix(text: CharSequence, start: Int = 0, end: Int = text.length): ListPrefix? {
+        if (start >= end) return null
+        var i = start
+        val ordered: Boolean
+        if (isBulletMarker(text[i])) {
+            i++
+            ordered = false
+        } else {
+            while (i < end && text[i] in '0'..'9') i++
+            if (i == start || i >= end || !isOrderedDelimiter(text[i])) return null
+            i++
+            ordered = true
+        }
+        val markerLength = i - start
+        if (i >= end || !isSpace(text[i])) return null
+
+        var box = i
+        while (box < end && isSpace(text[box])) box++
+        // The editor's own bullet is never written to a file, so it has no checkbox.
+        val hasBox = box - i in 1..4 && box + 3 < end && text[start] != '•' &&
+            text[box] == '[' && text[box + 2] == ']' && isSpace(text[box + 3]) &&
+            (text[box + 1] == ' ' || text[box + 1] == '\t' || text[box + 1] == 'x' || text[box + 1] == 'X')
+        return if (hasBox) {
+            ListPrefix(markerLength, ordered, box - start, text[box + 1] == 'x' || text[box + 1] == 'X', box + 4 - start)
+        } else {
+            ListPrefix(markerLength, ordered, -1, false, markerLength + 1)
+        }
+    }
+
     private fun matchCheckboxPrefixLength(unindentedLine: String, checked: Boolean): Int {
-        if (unindentedLine.length < 6) return 0
-        val marker = unindentedLine[0]
-        if (marker != '-' && marker != '*') return 0
-        if (!isSpace(unindentedLine[1])) return 0
-        if (unindentedLine[2] != '[' || unindentedLine[4] != ']') return 0
-        val checkChar = unindentedLine[3]
-        val validCheck = if (checked) checkChar == 'x' || checkChar == 'X' else checkChar == ' ' || checkChar == '\t'
-        if (!validCheck || !isSpace(unindentedLine[5])) return 0
-        return 6
+        val prefix = listPrefix(unindentedLine) ?: return 0
+        return if (prefix.hasCheckbox && prefix.checked == checked) prefix.length else 0
     }
 
     internal fun matchCheckboxUncheckedPrefixLength(unindentedLine: String): Int =
@@ -69,21 +119,37 @@ internal object BlockStyleManager {
     internal fun matchCheckboxCheckedPrefixLength(unindentedLine: String): Int =
         matchCheckboxPrefixLength(unindentedLine, checked = true)
 
+    /** The bullet and the space after it. A task item matches too: ask for its checkbox first. */
     internal fun matchBulletPrefixLength(unindentedLine: String): Int {
-        if (unindentedLine.length < 2) return 0
-        val marker = unindentedLine[0]
-        if (marker != '-' && marker != '*' && marker != '•') return 0
-        if (!isSpace(unindentedLine[1])) return 0
-        return 2
+        val prefix = listPrefix(unindentedLine) ?: return 0
+        return if (prefix.ordered) 0 else prefix.markerPrefixLength
     }
 
+    /** The number, its `.` or `)` and the space after it. A numbered task item matches too. */
     internal fun matchOrderedPrefixLength(unindentedLine: String): Int {
-        var i = 0
-        while (i < unindentedLine.length && unindentedLine[i] in '0'..'9') i++
-        if (i == 0 || i + 1 >= unindentedLine.length) return 0
-        if (unindentedLine[i] != '.') return 0
-        if (!isSpace(unindentedLine[i + 1])) return 0
-        return i + 2
+        val prefix = listPrefix(unindentedLine) ?: return 0
+        return if (prefix.ordered) prefix.markerPrefixLength else 0
+    }
+
+    /**
+     * Where the two spaces that stand in for the checkbox of a task item start, in the
+     * text. A bullet is hidden with its checkbox; a number stays and the checkbox follows it.
+     */
+    internal fun checkboxSlotStart(text: CharSequence, spanStart: Int, spanEnd: Int): Int {
+        val prefix = listPrefix(text, spanStart, lineEndWithin(text, spanStart, spanEnd)) ?: return spanStart
+        return if (prefix.hasCheckbox && prefix.ordered) spanStart + prefix.boxStart else spanStart
+    }
+
+    /** Where the prefix of the task item that starts at [spanStart] ends, or [spanStart] if it has none. */
+    internal fun checkboxPrefixEnd(text: CharSequence, spanStart: Int, spanEnd: Int): Int {
+        val prefix = listPrefix(text, spanStart, lineEndWithin(text, spanStart, spanEnd)) ?: return spanStart
+        return if (prefix.hasCheckbox) spanStart + prefix.length else spanStart
+    }
+
+    private fun lineEndWithin(text: CharSequence, start: Int, end: Int): Int {
+        val limit = end.coerceIn(start.coerceAtMost(text.length), text.length)
+        for (i in start until limit) if (text[i] == '\n') return i
+        return limit
     }
 
     internal fun matchBlockquotePrefixLength(line: String): Int {
@@ -92,26 +158,22 @@ internal object BlockStyleManager {
         return 2
     }
 
+    /** True for a task item with nothing after its checkbox, with or without the last space. */
     private fun isCheckboxPrefixOnly(unindentedLine: String): Boolean {
-        if (unindentedLine.length !in 5..6) return false
-        val marker = unindentedLine[0]
-        if (marker != '-' && marker != '*') return false
-        if (!isSpace(unindentedLine[1])) return false
-        if (unindentedLine[2] != '[' || unindentedLine[4] != ']') return false
-        return unindentedLine.length == 5 || isSpace(unindentedLine[5])
+        val prefix = listPrefix("$unindentedLine ") ?: return false
+        return prefix.hasCheckbox && unindentedLine.length in prefix.length - 1..prefix.length
     }
 
     private fun isBulletPrefixOnly(unindentedLine: String): Boolean {
         if (unindentedLine.length !in 1..2) return false
-        val marker = unindentedLine[0]
-        if (marker != '-' && marker != '*' && marker != '•') return false
+        if (!isBulletMarker(unindentedLine[0])) return false
         return unindentedLine.length == 1 || isSpace(unindentedLine[1])
     }
 
     private fun isOrderedPrefixOnly(unindentedLine: String): Boolean {
         var i = 0
         while (i < unindentedLine.length && unindentedLine[i] in '0'..'9') i++
-        if (i == 0 || i >= unindentedLine.length || unindentedLine[i] != '.') return false
+        if (i == 0 || i >= unindentedLine.length || !isOrderedDelimiter(unindentedLine[i])) return false
         return i + 1 == unindentedLine.length ||
             (i + 2 == unindentedLine.length && isSpace(unindentedLine[i + 1]))
     }
@@ -220,8 +282,15 @@ internal object BlockStyleManager {
                 if (isCheckboxPrefixOnly(unindentedLine)) {
                     buffer.replace(lineStart, lineEnd, "")
                 } else {
-                    val prefix = if (unindentedLine.startsWith("*")) "* [ ] " else "- [ ] "
-                    buffer.insert(cursor, "\n$indent$prefix")
+                    // The next item has the marker of this one: the same bullet, or the
+                    // next number with the same `.` or `)`.
+                    val item = listPrefix(unindentedLine)
+                    val marker = when {
+                        item == null -> "-"
+                        item.ordered -> nextNumber(unindentedLine, item)
+                        else -> unindentedLine.substring(0, 1)
+                    }
+                    buffer.insert(cursor, "\n$indent$marker [ ] ")
                 }
                 true
             }
@@ -232,7 +301,7 @@ internal object BlockStyleManager {
                 } else {
                     val prefix = if (unindentedLine.isNotEmpty()) {
                         val firstChar = unindentedLine[0]
-                        if (firstChar == '-' || firstChar == '*' || firstChar == '•') {
+                        if (isBulletMarker(firstChar)) {
                             if (unindentedLine.length >= 2 && isSpace(unindentedLine[1])) {
                                 unindentedLine.take(2)
                             } else {
@@ -249,9 +318,9 @@ internal object BlockStyleManager {
                 if (isOrderedPrefixOnly(unindentedLine)) {
                     buffer.replace(lineStart, lineEnd, "")
                 } else {
-                    val dotIndex = unindentedLine.indexOf('.')
-                    val currentNumber = if (dotIndex != -1) unindentedLine.substring(0, dotIndex).toIntOrNull() ?: 1 else 1
-                    buffer.insert(cursor, "\n$indent${currentNumber + 1}. ")
+                    val item = listPrefix(unindentedLine)
+                    val marker = if (item != null && item.ordered) nextNumber(unindentedLine, item) else "2."
+                    buffer.insert(cursor, "\n$indent$marker ")
                 }
                 true
             }
@@ -267,6 +336,12 @@ internal object BlockStyleManager {
 
             else -> false
         }
+    }
+
+    /** The marker of the item after the numbered item [line] starts with: one more, same delimiter. */
+    private fun nextNumber(line: String, item: ListPrefix): String {
+        val number = line.substring(0, item.markerLength - 1).toIntOrNull() ?: 1
+        return "${number + 1}${line[item.markerLength - 1]}"
     }
 
     @Suppress("REDUNDANT_ELSE_IN_WHEN")
@@ -326,6 +401,12 @@ internal object BlockStyleManager {
         var currentSpans = spans.toList()
         // How many of the selected lines were given a number they did not have.
         var freshItems = 0
+        // New numbers are written as the list they join writes its own: `1)` next to `2)`.
+        val orderedDelimiter = if (style is MarkupStyle.OrderedList) {
+            neighbourDelimiter(bufferText, lineStarts.first(), lineStarts.last())
+        } else {
+            '.'
+        }
 
         for (i in lineStarts.indices.reversed()) {
             val lineStart = lineStarts[i]
@@ -348,9 +429,10 @@ internal object BlockStyleManager {
             val bulletLen = if (marked) matchBulletPrefixLength(unindentedText) else 0
             val blockquoteLen = if (marked) matchBlockquotePrefixLength(lineText) else 0
 
+            // A task item's prefix is its marker and its checkbox together.
             val existingPrefixLen = when {
-                orderedLen > 0 -> orderedLen
                 checkboxLen > 0 -> checkboxLen
+                orderedLen > 0 -> orderedLen
                 bulletLen > 0 -> bulletLen
                 blockquoteLen > 0 -> blockquoteLen
                 else -> 0
@@ -368,11 +450,28 @@ internal object BlockStyleManager {
                 }
 
                 if (matchTarget && existingPrefixLen > 0) {
-                    buffer.replace(prefixStart, prefixStart + existingPrefixLen, "")
-                    currentSpans = SpanManager.shiftSpans(currentSpans, prefixStart, -existingPrefixLen)
+                    // Taking the checkbox off a numbered item leaves the item its number.
+                    val keptNumber = if (orderedLen > 0 && checkboxLen > 0 &&
+                        (style is MarkupStyle.CheckboxUnchecked || style is MarkupStyle.CheckboxChecked)
+                    ) {
+                        orderedLen
+                    } else {
+                        0
+                    }
+                    val removed = existingPrefixLen - keptNumber
+                    buffer.replace(prefixStart + keptNumber, prefixStart + existingPrefixLen, "")
+                    currentSpans = SpanManager.shiftSpans(currentSpans, prefixStart + keptNumber, -removed)
                 }
             } else {
-                val actualPrefix = if (style is MarkupStyle.OrderedList) "1. " else prefix
+                // An item that stays in a bullet list keeps its bullet: another one would
+                // start a new list in the file.
+                val ownBullet = unindentedText.firstOrNull()
+                    ?.takeIf { bulletLen > 0 && (it == '*' || it == '+') && style !is MarkupStyle.Blockquote }
+                val actualPrefix = when {
+                    style is MarkupStyle.OrderedList -> "1$orderedDelimiter "
+                    ownBullet != null -> ownBullet + prefix.substring(1)
+                    else -> prefix
+                }
 
                 if (existingPrefixLen > 0) {
                     val existingPrefix = unindentedText.take(existingPrefixLen)
@@ -394,6 +493,31 @@ internal object BlockStyleManager {
             currentSpans = renumberListAround(buffer, currentSpans, lineStarts.first(), toggledEnd, freshItems)
         }
         return currentSpans
+    }
+
+    /**
+     * The `.` or `)` of the numbered item right above the line at [firstLineStart] or right
+     * below the line at [lastLineStart], when it has the same indent; `.` when there is none.
+     */
+    private fun neighbourDelimiter(text: String, firstLineStart: Int, lastLineStart: Int): Char {
+        fun indentOf(lineStart: Int): Int =
+            leadingIndentLength(text, lineStart, lineEndAt(text, lineStart))
+
+        fun delimiterAt(lineStart: Int, indent: Int): Char? {
+            val lineEnd = lineEndAt(text, lineStart)
+            if (leadingIndentLength(text, lineStart, lineEnd) != indent) return null
+            val item = listPrefix(text, lineStart + indent, lineEnd) ?: return null
+            return if (item.ordered) text[lineStart + indent + item.markerLength - 1] else null
+        }
+
+        if (firstLineStart > 0) {
+            delimiterAt(lineStartAt(text, firstLineStart - 1), indentOf(firstLineStart))?.let { return it }
+        }
+        val below = lineEndAt(text, lastLineStart) + 1
+        if (below <= text.length && below > 0 && text[below - 1] == '\n') {
+            delimiterAt(below, indentOf(lastLineStart))?.let { return it }
+        }
+        return '.'
     }
 
     /**
@@ -447,6 +571,9 @@ internal object BlockStyleManager {
         class Item(val prefixStart: Int, val prefixLength: Int, val prefix: String)
         val items = ArrayList<Item>()
         val counters = HashMap<Int, Int>()
+        // `.` or `)` of the last item of each indent: items written with the other one
+        // are a list of their own, which starts with its own number.
+        val delimiters = HashMap<Int, Char>()
         var lineStart = first
         var freshLeft = if (first == anchorStart) freshItems else 0
         while (lineStart <= text.length) {
@@ -460,8 +587,9 @@ internal object BlockStyleManager {
             } else {
                 val unindented = line.substring(indent)
                 val length = matchOrderedPrefixLength(unindented)
+                val delimiter = unindented[length - 2]
                 counters.keys.removeAll { it > indent }
-                val previous = counters[indent]
+                val previous = counters[indent]?.takeIf { delimiters[indent] == delimiter }
                 val number = if (previous != null) {
                     previous + 1
                 } else if (freshLeft > 0) {
@@ -471,7 +599,8 @@ internal object BlockStyleManager {
                 }
                 if (freshLeft > 0) freshLeft--
                 counters[indent] = number
-                val prefix = "$number. "
+                delimiters[indent] = delimiter
+                val prefix = "$number$delimiter "
                 if (prefix != unindented.substring(0, length)) items.add(Item(lineStart + indent, length, prefix))
             }
             if (lineEnd >= text.length) break
@@ -537,19 +666,16 @@ internal object BlockStyleManager {
         val indentLen = leadingIndentLength(lineText)
         val unindented = lineText.substring(indentLen)
         val prefixStart = lineStart + indentLen
-        val isInPrefix = offset >= lineStart && offset <= prefixStart + 6
+        val prefix = listPrefix(unindented)
+        if (prefix == null || !prefix.hasCheckbox) return false to spans
+        val isInPrefix = offset >= lineStart && offset <= prefixStart + prefix.length
 
         if (!strictPrefixCheck || isInPrefix) {
             // Only the mark between the brackets changes: the item keeps the list marker
             // and the spacing it was written with.
-            if (matchCheckboxUncheckedPrefixLength(unindented) > 0) {
-                buffer.replace(prefixStart + 3, prefixStart + 4, "x")
-                return true to spans
-            }
-            if (matchCheckboxCheckedPrefixLength(unindented) > 0) {
-                buffer.replace(prefixStart + 3, prefixStart + 4, " ")
-                return true to spans
-            }
+            val mark = prefixStart + prefix.boxStart + 1
+            buffer.replace(mark, mark + 1, if (prefix.checked) " " else "x")
+            return true to spans
         }
         return false to spans
     }

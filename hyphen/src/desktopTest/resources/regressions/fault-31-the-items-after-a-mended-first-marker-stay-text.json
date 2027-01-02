@@ -1,0 +1,12 @@
+{
+  "id": "fault-31-the-items-after-a-mended-first-marker-stay-text",
+  "foundBy": "recorded behaviour, when `1)` lists were first drawn",
+  "rule": "MatchesFreshLoad",
+  "kind": "styles",
+  "note": "The reverse: the stray letter after the first number is deleted. The first line is a list item again and so are the lines after it, but the editor read only the first.",
+  "userReachable": "yes",
+  "source": "1.a one\n2. two\n3. three\n",
+  "script": [
+    "delete 2 3"
+  ]
+}

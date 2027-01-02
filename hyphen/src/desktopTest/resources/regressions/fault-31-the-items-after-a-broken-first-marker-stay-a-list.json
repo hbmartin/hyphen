@@ -1,0 +1,12 @@
+{
+  "id": "fault-31-the-items-after-a-broken-first-marker-stay-a-list",
+  "foundBy": "recorded behaviour, when `1)` lists were first drawn",
+  "rule": "MatchesFreshLoad",
+  "kind": "styles",
+  "note": "A letter is typed right after the number of the first item, so that line is a paragraph now. A numbered line can only start a list in the middle of a paragraph when its number is 1, so the lines after it are part of that paragraph. The editor read only the line that was typed in and kept drawing the others as list items; the same file opened again shows plain text.",
+  "userReachable": "yes",
+  "source": "1. one\n2. two\n3. three\n",
+  "script": [
+    "insert 2 \"a\""
+  ]
+}

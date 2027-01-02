@@ -471,6 +471,9 @@ class HyphenTextState internal constructor(
      *   and the bold line `**- not an item**` shows `- not an item`. In the file a marker
      *   comes before that text, so it starts no list, and typing in the line must not turn
      *   the heading into a list item.
+     *
+     * The same holds for brackets that read like the checkbox of a list item but stand at
+     * the start of styled text: `- _[x] one_` shows `- [x] one` and is no task item.
      */
     private fun shieldFor(spans: List<MarkupStyleRange>, text: CharSequence): MarkdownProcessor.Escapes {
         var places: IntArray? = null
@@ -489,8 +492,12 @@ class HyphenTextState internal constructor(
                         if (MarkdownProcessor.isEscapable(text[place])) add(place)
                     }
                     blockStartUnder(span, spans, text)?.let(::add)
+                    checkboxUnder(span, text)?.let(::add)
                 }
-                else -> blockStartUnder(span, spans, text)?.let(::add)
+                else -> {
+                    blockStartUnder(span, spans, text)?.let(::add)
+                    checkboxUnder(span, text)?.let(::add)
+                }
             }
         }
         val found = places ?: return MarkdownProcessor.Escapes.None
@@ -510,12 +517,7 @@ class HyphenTextState internal constructor(
      * character is the one after that marker.
      */
     private fun blockStartUnder(span: MarkupStyleRange, spans: List<MarkupStyleRange>, text: CharSequence): Int? {
-        val style = span.style
-        val opensBeforeItsText = style in StyleSets.allHeadings || style is MarkupStyle.InlineCode ||
-            style is MarkupStyle.Bold || style is MarkupStyle.Italic || style is MarkupStyle.Underline ||
-            style is MarkupStyle.Strikethrough || style is MarkupStyle.Highlight ||
-            (style is MarkupStyle.Link && !isBareAddressIn(text, span))
-        if (!opensBeforeItsText || span.start < 0 || span.start >= text.length) return null
+        if (!opensBeforeItsText(span, text) || span.start < 0 || span.start >= text.length) return null
         val lineStart = BlockStyleManager.lineStartAt(text, span.start)
         fun afterSpaces(from: Int): Int {
             var i = from
@@ -535,6 +537,35 @@ class HyphenTextState internal constructor(
         }
         if (first < span.start || first >= span.end || first >= text.length) return null
         return if (startsLikeABlock(text, first)) first else null
+    }
+
+    /** True for a style that is written with a marker in front of its text. */
+    private fun opensBeforeItsText(span: MarkupStyleRange, text: CharSequence): Boolean {
+        val style = span.style
+        return style in StyleSets.allHeadings || style is MarkupStyle.InlineCode ||
+            style is MarkupStyle.Bold || style is MarkupStyle.Italic || style is MarkupStyle.Underline ||
+            style is MarkupStyle.Strikethrough || style is MarkupStyle.Highlight ||
+            (style is MarkupStyle.Link && !isBareAddressIn(text, span))
+    }
+
+    /**
+     * The place that keeps the brackets after a list marker from being read as a checkbox,
+     * when [span] starts inside them; otherwise `null`. The file has the marker of [span]
+     * among those brackets, so the item is no task item.
+     *
+     * For `[ ]` that place is the opening bracket. For `[x]` it is the x: the brackets
+     * are then still read as the link text they are in the file.
+     */
+    private fun checkboxUnder(span: MarkupStyleRange, text: CharSequence): Int? {
+        if (!opensBeforeItsText(span, text) || span.start < 0 || span.start >= text.length) return null
+        val lineStart = BlockStyleManager.lineStartAt(text, span.start)
+        val lineEnd = BlockStyleManager.lineEndAt(text, lineStart)
+        val from = lineStart + BlockStyleManager.leadingIndentLength(text, lineStart, lineEnd)
+        val item = BlockStyleManager.listPrefix(text, from, lineEnd) ?: return null
+        if (!item.hasCheckbox) return null
+        val box = from + item.boxStart
+        if (span.start !in box..box + 2) return null
+        return if (item.checked) box + 1 else box
     }
 
     /** True when the text at [at], the first of its line, would be read as the start of a block. */
@@ -1374,6 +1405,14 @@ class HyphenTextState internal constructor(
         textFieldState.edit {
             lineStarts.reversed().forEach { start ->
                 val spansList = _spans.toList()
+                // A line is a task item when the file says so, not when its text reads
+                // like one: `- _[x] one_` shows "- [x] one", and so does a line of code.
+                val lineEnd = BlockStyleManager.lineEndAt(asCharSequence(), start)
+                val isTaskItem = spansList.any {
+                    (it.style is MarkupStyle.CheckboxChecked || it.style is MarkupStyle.CheckboxUnchecked) &&
+                        it.start >= start && it.start < lineEnd
+                }
+                if (!isTaskItem) return@forEach
                 val (toggled, newSpans) = BlockStyleManager.toggleCheckbox(this, spansList, start, strictPrefixCheck = false)
                 if (toggled) {
                     anyToggled = true

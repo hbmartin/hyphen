@@ -28,6 +28,7 @@ import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.model.SpanInputDevice
 import com.denser.hyphen.model.SpanTrigger
 import com.denser.hyphen.model.TriggerState
+import com.denser.hyphen.state.BlockStyleManager
 import com.denser.hyphen.state.HyphenTextState
 import com.denser.hyphen.ui.LocalHyphenRawClipboard
 import com.denser.hyphen.ui.checkbox.InlineCheckbox
@@ -539,7 +540,9 @@ internal fun InlineContentHost(
 
                 checkboxPlaceables?.forEach { (span, placeable) ->
                     if (textLen == 0) return@forEach
-                    val transformedIndex = visualIndex.toVisual(span.start).coerceIn(0, textLen - 1)
+                    // After the number, for a numbered task item; else where the item starts.
+                    val slotStart = BlockStyleManager.checkboxSlotStart(state.textFieldState.text, span.start, span.end)
+                    val transformedIndex = visualIndex.toVisual(slotStart).coerceIn(0, textLen - 1)
                     val boundingBox = layoutResult.getBoundingBox(transformedIndex)
                     val isRtlPara = layoutResult.getParagraphDirection(transformedIndex) == ResolvedTextDirection.Rtl
 

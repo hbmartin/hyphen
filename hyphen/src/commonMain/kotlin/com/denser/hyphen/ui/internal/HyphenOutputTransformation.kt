@@ -186,9 +186,9 @@ internal class HyphenOutputTransformation(
 
                 is MarkupStyle.OrderedList -> {
                     val leadingSpaces = BlockStyleManager.leadingIndentLength(currentTextSeq, visualStart, visualEnd)
-                    val dotIndex = indexOfChar(currentTextSeq, '.', visualStart + leadingSpaces, visualEnd)
-                    val prefixLen = if (dotIndex != -1) {
-                        (dotIndex - visualStart + 2).coerceAtMost(visualEnd - visualStart)
+                    val marker = BlockStyleManager.listPrefix(currentTextSeq, visualStart + leadingSpaces, visualEnd)
+                    val prefixLen = if (marker != null && marker.ordered) {
+                        (leadingSpaces + marker.markerPrefixLength).coerceAtMost(visualEnd - visualStart)
                     } else {
                         (leadingSpaces + 3).coerceAtMost(visualEnd - visualStart)
                     }
@@ -198,8 +198,13 @@ internal class HyphenOutputTransformation(
                 }
 
                 is MarkupStyle.CheckboxUnchecked, is MarkupStyle.CheckboxChecked -> {
-                    val slotEnd = (visualStart + 2).coerceAtMost(visualEnd)
-                    addStyle(SpanStyle(letterSpacing = 0.8.em), visualStart, slotEnd)
+                    // The checkbox of a numbered item comes after its number.
+                    val slotStart = visualIndex
+                        .toVisual(BlockStyleManager.checkboxSlotStart(sourceText, span.start, span.end))
+                        .coerceIn(visualStart, visualEnd)
+                    val slotEnd = (slotStart + 2).coerceAtMost(visualEnd)
+                    if (slotStart > visualStart) cfg.lists.ordered.prefixStyle?.let { addStyle(it, visualStart, slotStart) }
+                    addStyle(SpanStyle(letterSpacing = 0.8.em), slotStart, slotEnd)
                     val labelStyle = if (style is MarkupStyle.CheckboxChecked) cfg.lists.checkbox.checkedText else cfg.lists.checkbox.uncheckedText
                     labelStyle?.let { addStyle(it, slotEnd, visualEnd) }
                 }
@@ -284,13 +289,6 @@ internal class HyphenOutputTransformation(
                 if (vs < ve) addStyle(h.style, vs, ve)
             }
         }
-    }
-
-    private fun indexOfChar(text: CharSequence, target: Char, start: Int, end: Int): Int {
-        for (i in start until end) {
-            if (text[i] == target) return i
-        }
-        return -1
     }
 
     private fun buildMergedQuotePainters(

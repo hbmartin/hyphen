@@ -1,0 +1,13 @@
+{
+  "id": "fault-30-the-checkbox-key-flips-brackets-in-italic-text-of-a-bullet-item",
+  "foundBy": "recorded behaviour, when numbered task items were first drawn",
+  "rule": "ExpectedSave",
+  "kind": "text",
+  "note": "The same with a bullet, which the editor has done since before this work: the item is no task item, and the checkbox key changed its text.",
+  "userReachable": "yes",
+  "source": "- _[x] one_\n",
+  "expectedSave": "- _[x] one_\n",
+  "script": [
+    "checkbox 3"
+  ]
+}

@@ -130,12 +130,17 @@ internal object VisualTransform {
                 is MarkupStyle.BulletList -> if (bulletMarker != null) {
                     val markerPos = span.start + BlockStyleManager.leadingIndentLength(text, span.start, span.end)
                     val ch = text.getOrNull(markerPos)
-                    if (ch == '-' || ch == '*') {
+                    if (ch == '-' || ch == '*' || ch == '+') {
                         addEdit(VisualEdit(markerPos, markerPos + 1, bulletMarker.toString()))
                     }
                 }
-                is MarkupStyle.CheckboxUnchecked, is MarkupStyle.CheckboxChecked ->
-                    addEdit(VisualEdit(span.start, span.start + 6, "  "))
+                is MarkupStyle.CheckboxUnchecked, is MarkupStyle.CheckboxChecked -> {
+                    // Two spaces stand in for the checkbox, which is drawn over them. A
+                    // bullet is hidden with it; a number stays in front of it.
+                    val slotStart = BlockStyleManager.checkboxSlotStart(text, span.start, span.end)
+                    val prefixEnd = BlockStyleManager.checkboxPrefixEnd(text, span.start, span.end)
+                    if (prefixEnd > slotStart) addEdit(VisualEdit(slotStart, prefixEnd, "  "))
+                }
                 is MarkupStyle.Blockquote -> {
                     val next = text.getOrNull(span.start + 1)
                     val prefixLen = if (next == ' ') 2 else 1
