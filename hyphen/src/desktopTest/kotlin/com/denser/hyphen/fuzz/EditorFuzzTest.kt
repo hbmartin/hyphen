@@ -5,8 +5,10 @@ import com.code_intelligence.jazzer.junit.FuzzTest
 import com.denser.hyphen.random.ByteChooser
 import com.denser.hyphen.random.RandomChecks
 import com.denser.hyphen.random.ScriptGen
+import com.denser.hyphen.random.pick
 import com.denser.hyphen.testing.EditScript
 import com.denser.hyphen.testing.EditorCase
+import com.denser.hyphen.testing.SectionModel
 
 /**
  * Coverage-guided fuzzing of the editor with Jazzer.
@@ -14,7 +16,8 @@ import com.denser.hyphen.testing.EditorCase
  * In an ordinary test run each target replays the inputs saved under
  * `resources/com/denser/hyphen/fuzz/EditorFuzzTestInputs/<target>/`. To fuzz, start one
  * target by hand: `./gradlew :hyphen:fuzz -Pfuzz.target=editAnyFile -Pfuzz.duration=10m`.
- * A target fails on the rules in `enforced-rules.txt`, or on `-Phyphen.rules=...`.
+ * A target fails on the rules in `enforced-rules.txt`, or on `-Phyphen.rules=...`;
+ * `editSectionedNote` fails on any difference between the two ways of holding a note.
  */
 class EditorFuzzTest {
 
@@ -47,6 +50,25 @@ class EditorFuzzTest {
     @FuzzTest(maxDuration = "60s")
     fun editGeneratedNote(bytes: ByteArray) {
         expectNoViolation(ScriptGen.case(ByteChooser(bytes), maxEdits = 12))
+    }
+
+    /**
+     * A generated note of several blocks, held whole and held in sections, with the same
+     * generated edits made in both: they must show and save the same after every edit
+     * (see [SectionModel]). Every byte steers the generator, the section size first.
+     */
+    @FuzzTest(maxDuration = "60s")
+    fun editSectionedNote(bytes: ByteArray) {
+        val chooser = ByteChooser(bytes)
+        val size = chooser.pick(ScriptGen.sectionSizes)
+        val case = ScriptGen.longCase(chooser, maxEdits = 12)
+        val difference = SectionModel.firstDifference(case.source, case.script, size) ?: return
+        throw AssertionError(
+            "A note in sections of $size differs from the same note held whole.\n$difference\n\n" +
+                "source: ${EditScript.quote(case.source)}\n" +
+                "script: ${EditScript.encode(case.script).replace("\n", "; ")}\n" +
+                "To look at it: put the line `$size<TAB>${EditScript.quote(case.source)}<TAB>script` in a file and run TrySections.",
+        )
     }
 
     private fun expectNoViolation(case: EditorCase) {

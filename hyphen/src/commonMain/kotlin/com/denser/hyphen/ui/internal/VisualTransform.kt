@@ -17,6 +17,48 @@ internal data class VisualEdit(
         get() = start == end && (replacement == "\u200B" || replacement == "\u200E")
 }
 
+/**
+ * Remembers the visual edits of the text last shown.
+ *
+ * The field asks how its text is to be shown whenever anything about it changes, the
+ * place of the caret included. With the same text and the same styles the answer is the
+ * same, so it is worked out once and kept until one of them changes.
+ */
+internal class VisualEditCache {
+    private var text: CharSequence? = null
+    private var spansVersion = -1
+    private var bulletMarker: Char? = null
+
+    var edits: List<VisualEdit> = emptyList()
+        private set
+    var index: VisualTransform.VisualOffsetIndex = VisualTransform.VisualOffsetIndex(emptyList())
+        private set
+
+    /** How often the edits were worked out: for tests. */
+    var builds: Int = 0
+        private set
+
+    /**
+     * Makes [edits] and [index] those of [text] with [spans]. [text] must not change
+     * afterwards: the text field hands out such a copy. [spansVersion] must change whenever
+     * [spans] do.
+     */
+    fun update(text: CharSequence, spans: List<MarkupStyleRange>, spansVersion: Int, bulletMarker: Char?) {
+        val known = this.text
+        if (known != null && this.spansVersion == spansVersion && this.bulletMarker == bulletMarker &&
+            (known === text || known.contentEquals(text))
+        ) {
+            return
+        }
+        edits = VisualTransform.buildEdits(text, spans, bulletMarker)
+        index = VisualTransform.VisualOffsetIndex(edits)
+        this.text = text
+        this.spansVersion = spansVersion
+        this.bulletMarker = bulletMarker
+        builds++
+    }
+}
+
 internal object VisualTransform {
 
     fun buildEdits(

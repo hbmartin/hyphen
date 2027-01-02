@@ -50,6 +50,7 @@ internal class HyphenOutputTransformation(
     private data class HighlightCacheKey(val language: String, val code: String)
     private val highlightCache = LinkedHashMap<HighlightCacheKey, List<CodeHighlight>>()
     private var lastHighlighter: CodeHighlighter? = null
+    private val visualEditCache = VisualEditCache()
 
     private val revealState: State<RevealState> = derivedStateOf {
         computeRevealState(
@@ -72,9 +73,12 @@ internal class HyphenOutputTransformation(
         }
         val activeHighlightKeys = if (!singleLine && highlighter != null) HashSet<HighlightCacheKey>() else null
 
+        // Worked out again only when the text or the styles changed: a move of the caret
+        // alone asks for the same edits.
         val sourceText = state.textFieldState.text
-        val visualEdits = VisualTransform.buildEdits(sourceText, spans, cfg.lists.bullet.marker)
-        val visualIndex = VisualTransform.VisualOffsetIndex(visualEdits)
+        visualEditCache.update(sourceText, spans, spansVersion, cfg.lists.bullet.marker)
+        val visualEdits = visualEditCache.edits
+        val visualIndex = visualEditCache.index
         painterHolder.visualIndex = visualIndex
         painterHolder.visualIndexSpansVersion = spansVersion
         painterHolder.visualIndexRawTextLen = sourceText.length

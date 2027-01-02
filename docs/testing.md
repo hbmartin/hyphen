@@ -81,6 +81,8 @@ The driver can still put the caret where a user cannot, inside a marker the fiel
 
 Tiers A, B, C, F and G are downloaded and checked against [`corpus/corpus.lock.json`](../corpus/corpus.lock.json). Nothing third-party is committed. See [`corpus/README.md`](../corpus/README.md).
 
+`-Pcorpus.tiers=A,C` fetches some tiers only, and the tests of the others are then left out, not failed. `-Pcorpus.offline=skip` leaves all of them out. A changed pin in the lockfile runs the tests again. Tier G is not pinned: it is fetched anew every time it is asked for.
+
 **Same meaning.** When a saved file differs from the original, both are rendered to HTML with commonmark-java and its GFM extensions. Each difference is then filed as *different text with the same meaning* (`__a__` saved as `**a**`) or *different meaning* (a link that lost its title). Two runs of one style that touch count as one run: `_a_*b*` and `*ab*` look the same, and the editor holds them as one. What the oracle treats as the same is pinned down in `HtmlOracleTest`.
 
 ## Known failures only shrink
@@ -196,7 +198,35 @@ Rules 1, 2, 3, 5 and 7 are enforced. Rules 4 and 6 are not yet: about one genera
 ./gradlew :hyphen:fuzz -Pfuzz.target=editAnyFile -Pfuzz.duration=30m -Phyphen.rules=1,5
 ```
 
-The fuzz targets are `openAnyFile` (any bytes as a file), `editAnyFile` (any bytes as a file plus edits) and `editGeneratedNote` (bytes steer the generator). The corpus is copied in as seeds. A finding prints itself as a saved-failure JSON.
+The fuzz targets are `openAnyFile` (any bytes as a file), `editAnyFile` (any bytes as a file plus edits), `editGeneratedNote` (bytes steer the generator) and `editSectionedNote` (a generated note held whole and in sections, see below). The corpus is copied in as seeds for the first two. A finding prints itself as a saved-failure JSON.
+
+## Notes held in sections
+
+A long note is held as a row of sections (`HyphenDocument`, see [section-layer-design.md](section-layer-design.md)). The rule for it is one sentence: **a note in sections behaves as the same note held whole.**
+
+| Test | What it checks | Runs |
+| --- | --- | --- |
+| `SeamsTest`, `SectionSplitterTest` | Where a text may be cut, case by case | every pull request, also on Android |
+| `HyphenDocumentTest` | Reading on demand, joining, cutting, undo across sections, find | every pull request, also on Android |
+| `SectionCorpusTest` | Every GFM example, the compatibility document and every fixture, in sections of one block and of a few: the sections put together are the file, show the same text and styles as the whole note, and save the same | every pull request |
+| `SectionModelTest` | Generated notes of four to fifteen blocks with generated edits, made in the whole note and in the sectioned one: same text, same styles, same saved file and same caret after every edit, then undo of everything and redo of everything | every pull request, 20 seconds |
+| `EditorFuzzTest.editSectionedNote` | The same comparison, with coverage choosing the inputs | by hand |
+
+`SectionModelTest` follows a case only while the whole note itself still reopens as shown: once the whole note breaks rule 4, the two ways of holding it may differ for that reason and the case ends there. The report `section-model.txt` says how many cases that was.
+
+```bash
+./gradlew :hyphen:desktopTest --tests '*SectionModelTest*' -Phyphen.sections.seconds=300 -Phyphen.seed=7
+```
+
+```bash
+./gradlew :hyphen:fuzz -Pfuzz.target=editSectionedNote -Pfuzz.duration=30m
+```
+
+`-Phyphen.sections.survey=60` counts the differences by kind without failing and writes an example of each. To look at one case, put `size<TAB>"source as JSON"<TAB>script` lines in a file:
+
+```bash
+./gradlew :hyphen:desktopTest --rerun --tests '*TrySections*' -Phyphen.trySections=/path/to/cases.txt
+```
 
 ## Mutation testing
 
@@ -241,7 +271,7 @@ A commit that changes the lists should say why in its message. Undo and redo are
 ./gradlew :hyphen:keystrokeBench
 ```
 
-Times one keystroke in the real field at 10, 50 and 150 KB for styled, list-heavy and table-heavy notes: the median of 15 keys after 6 warm-up keys. "Editor code only" is the same key through the headless driver, which leaves out layout and drawing. Times depend on the machine, so compare only with a baseline from the same machine:
+Times one keystroke in the real field at 10, 50 and 150 KB for styled, list-heavy and table-heavy notes: the median of 15 keys after 6 warm-up keys. "Editor code only" is the same key through the headless driver, which leaves out layout and drawing. "Sections of 4 KB" is the same note as a `HyphenDocument`, each section in a text field of its own in a lazy column, so that only the sections on the page are laid out. Times depend on the machine, so compare only with a baseline from the same machine:
 
 ```bash
 ./gradlew :hyphen:keystrokeBench -Pbench.baseline=/path/to/keystroke-bench.tsv
@@ -269,7 +299,8 @@ Everything a run learned is under `hyphen/build/reports/hyphen/`:
 | `property-survey.txt` | Which rule random cases break first |
 | `redraw.txt` | Screen changes per scenario |
 | `pathological.txt`, `pathological-full.tsv` | Time to open each built input |
-| `keystroke-bench.tsv` | Keystroke times |
+| `keystroke-bench.tsv`, `keystroke-bench-sections.txt` | Keystroke times; how many sections each sectioned run had and read |
+| `section-model.txt`, `sections-*.txt` | Notes compared whole and in sections |
 
 ## Not covered yet
 
