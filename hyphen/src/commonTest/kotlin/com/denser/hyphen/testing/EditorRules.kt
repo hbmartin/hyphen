@@ -109,10 +109,12 @@ object EditorRules {
     /**
      * Opens [source], applies [script], and returns the first violation among [rules].
      *
-     * Rule 2 is not checked here: a script starts from whatever the file opened as.
-     * Within one step the order is fixed, so the same fault is always filed under the same
-     * rule: a throw, then a stale raw block, then a second save that differs, then styles
-     * or text that differ from a fresh load, then an edit that left its block, then undo.
+     * Rule 2 is checked once, before the first edit, and in normal mode only: in forced
+     * mode every block is written again, and the files that does not give back are a
+     * list of their own. Within one step the order is fixed, so the same fault is always
+     * filed under the same rule: a throw, then a stale raw block, then a second save that
+     * differs, then styles or text that differ from a fresh load, then an edit that left
+     * its block, then undo.
      */
     fun checkScript(
         source: String,
@@ -134,6 +136,7 @@ object EditorRules {
         } catch (t: Throwable) {
             return crash(-1, null, "save", t)
         }
+        firstSaveViolation(source, view.export, mode, rules)?.let { return it }
         checkState(driver.state, view, previous = null, mode, rules, step = -1, edit = null)?.let { return it }
 
         var undoTarget: EditorView? = null
@@ -203,6 +206,15 @@ object EditorRules {
 
     fun capture(state: HyphenTextState, mode: SaveMode): EditorView =
         EditorView(state.text, normalized(state.spans, state.textFieldState.text), exportFor(state, mode))
+
+    /** Rule 2 for a script: what the file saves as before anything is edited. */
+    fun firstSaveViolation(source: String, saved: String, mode: SaveMode, rules: Set<Rule>): Violation? {
+        if (Rule.OpenSaveIdentical !in rules || mode != SaveMode.Normal || saved == source) return null
+        return Violation(
+            Rule.OpenSaveIdentical, -1, null, "first-save",
+            "file:  ${EditScript.quote(source)}\nsaved: ${EditScript.quote(saved)}",
+        )
+    }
 
     private fun checkState(
         state: HyphenTextState,

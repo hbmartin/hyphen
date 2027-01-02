@@ -9,6 +9,7 @@ import com.denser.hyphen.testing.EditorCase
 import com.denser.hyphen.testing.EditorDriver
 import java.io.File
 import java.security.MessageDigest
+import java.util.Locale
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.fail
@@ -53,7 +54,7 @@ class RecordedBehaviourTest {
     @Test fun batch12() = check(12)
 
     private fun check(batch: Int) {
-        val name = "batch-%02d.txt".format(batch)
+        val name = "batch-%02d.txt".format(Locale.ROOT, batch)
         val cases = cases(batch)
         val traces = cases.map(::trace)
         val hashes = traces.map(::hash)
@@ -71,7 +72,7 @@ class RecordedBehaviourTest {
             file.parentFile.mkdirs()
             file.writeText(
                 "# Recorded behaviour of $CASES_PER_BATCH generated cases, seed ${seed(batch)}. See RecordedBehaviourTest.\n" +
-                    hashes.withIndex().joinToString("\n") { (i, h) -> "%03d %s".format(i, h) } + "\n",
+                    hashes.withIndex().joinToString("\n") { (i, h) -> "%03d %s".format(Locale.ROOT, i, h) } + "\n",
             )
             return
         }

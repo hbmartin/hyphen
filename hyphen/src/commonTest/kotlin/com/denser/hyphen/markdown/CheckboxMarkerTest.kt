@@ -6,6 +6,7 @@ import com.denser.hyphen.testing.Edit
 import com.denser.hyphen.testing.EditorDriver
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -14,7 +15,13 @@ import kotlin.test.assertTrue
  */
 class CheckboxMarkerTest {
 
-    private fun open(source: String) = HyphenTextState(initialText = source)
+    /**
+     * The editor keeps a parser failure and opens the file as plain text. Plain text is
+     * what most of these cases expect, so a kept failure has to fail them by itself.
+     */
+    private fun open(source: String) = HyphenTextState(initialText = source).also {
+        assertNull(it.parseFailure, "parser failure on ${source.quoted()}")
+    }
 
     private fun stylesOf(source: String): List<MarkupStyle> = open(source).spans.map { it.style }
 

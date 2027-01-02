@@ -10,6 +10,7 @@ import com.denser.hyphen.testing.EditScript
 import com.denser.hyphen.testing.EditorCase
 import com.denser.hyphen.testing.SectionModel
 import java.io.File
+import java.util.Locale
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.fail
@@ -56,7 +57,7 @@ class SectionModelTest {
         CorpusRunner.report(
             "section-model.txt",
             "Section model, seed $seed, $seconds s: $cases notes, $steps edits compared, " +
-                "${"%.1f".format(sections.toDouble() / maxOf(1, cases))} sections a note at the start, " +
+                "${"%.1f".format(Locale.ROOT, sections.toDouble() / maxOf(1, cases))} sections a note at the start, " +
                 "$restructured notes had sections joined or cut, $cutShort were followed only part of the way " +
                 "(the whole note stopped reopening as shown). No difference.\n",
         )
@@ -76,14 +77,18 @@ class SectionModelTest {
         val examples = mutableMapOf<String, Pair<EditorCase, Int>>()
         var cases = 0
         var same = 0
+        var cutShort = 0
         while (System.nanoTime() < deadline) {
             val chooser = Chooser { bound -> random.nextInt(bound) }
             val size = chooser.pick(ScriptGen.sectionSizes)
             val case = ScriptGen.longCase(chooser)
             cases++
-            val difference = runCase(case, size).difference
+            val outcome = runCase(case, size)
+            val difference = outcome.difference
             if (difference == null) {
-                same++
+                // A case the whole note stopped being a model for was not compared to its
+                // end: it is neither the same nor different.
+                if (outcome.modelLost) cutShort++ else same++
                 continue
             }
             val edit = case.script.getOrNull(difference.step)
@@ -98,7 +103,10 @@ class SectionModelTest {
         }
         val shown = counts.entries.sortedByDescending { it.value }.take(10).map { it.key }
         val text = StringBuilder()
-        text.append("Section model survey, seed $seed, $surveySeconds s: $cases notes, $same the same (${"%.1f".format(same * 100.0 / maxOf(1, cases))}%).\n")
+        text.append(
+            "Section model survey, seed $seed, $surveySeconds s: $cases notes, $same the same " +
+                "(${"%.1f".format(Locale.ROOT, same * 100.0 / maxOf(1, cases))}%), $cutShort followed only part of the way.\n",
+        )
         counts.entries.sortedByDescending { it.value }.forEach { text.append("  ${it.value.toString().padStart(6)}  ${it.key}\n") }
         for (label in shown) {
             val (case, size) = examples.getValue(label)

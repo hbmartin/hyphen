@@ -3,9 +3,13 @@ package com.denser.hyphen.oracle
 import org.commonmark.ext.autolink.AutolinkExtension
 import org.commonmark.ext.footnotes.FootnotesExtension
 import org.commonmark.ext.gfm.alerts.AlertsExtension
+import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
 import org.commonmark.ext.gfm.tables.TablesExtension
 import org.commonmark.ext.task.list.items.TaskListItemsExtension
+import org.commonmark.node.Emphasis
+import org.commonmark.node.Node
+import org.commonmark.node.StrongEmphasis
 import org.commonmark.parser.Parser
 import org.commonmark.renderer.html.HtmlRenderer
 
@@ -37,10 +41,39 @@ object HtmlOracle {
      * as one run, so it writes one pair of markers where the file had two.
      */
     fun meaning(markdown: String): String {
-        var html = render(markdown)
-        for (seam in JOINED_RUNS) html = html.replace(seam, "")
-        return html
+        val document = parser.parse(markdown)
+        joinTouchingRuns(document)
+        return renderer.render(document)
     }
+
+    /**
+     * Joins in the parsed tree, so that only real styles are joined: the same characters
+     * inside raw HTML, such as `<textarea></em><em></textarea>`, are content and stay.
+     */
+    private fun joinTouchingRuns(node: Node) {
+        var child = node.firstChild
+        while (child != null) {
+            var next = child.next
+            while (next != null && isSameStyle(child, next)) {
+                var moved = next.firstChild
+                while (moved != null) {
+                    val following = moved.next
+                    child.appendChild(moved)
+                    moved = following
+                }
+                val following = next.next
+                next.unlink()
+                next = following
+            }
+            joinTouchingRuns(child)
+            child = child.next
+        }
+    }
+
+    private fun isSameStyle(first: Node, second: Node): Boolean =
+        (first is Emphasis && second is Emphasis) ||
+            (first is StrongEmphasis && second is StrongEmphasis) ||
+            (first is Strikethrough && second is Strikethrough)
 
     /** Null when the oracle itself cannot read one of the texts. */
     fun sameMeaning(original: String, saved: String): Boolean? = try {
@@ -48,6 +81,4 @@ object HtmlOracle {
     } catch (t: Throwable) {
         null
     }
-
-    private val JOINED_RUNS = listOf("</em><em>", "</strong><strong>", "</del><del>")
 }
