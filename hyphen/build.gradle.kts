@@ -375,7 +375,7 @@ tasks.register<JavaExec>("mutationTest") {
             "--excludedMethods",
             "tierB_*,tierC_*,tierF_*,manualTiers,describeWhatIsDrawn," +
                 "completeMention*,insertMention*,updateActiveTrigger*,dismissMention*,rememberHyphenTextState*," +
-                "forEachPiece,forEachTextCharIn,readMarkdown,besideDollarsOf",
+                "forEachPiece,forEachTextCharIn,readMarkdown",
             "--sourceDirs", layout.projectDirectory.dir("src/commonMain/kotlin").asFile.absolutePath,
             "--classPath", desktopTestClasspath.files.joinToString(","),
             "--mutableCodePaths", mainClasses.files.joinToString(","),

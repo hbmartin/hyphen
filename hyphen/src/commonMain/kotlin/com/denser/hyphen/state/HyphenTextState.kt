@@ -614,7 +614,7 @@ class HyphenTextState internal constructor(
         val has = frontMatterIn(_spans)
         val shown = if (settingUnderAStyle(_spans, current) != null) 0 else RawRegions.frontMatterEnd(current).coerceAtLeast(0)
         if (has == shown) return
-        rereadWholeText(_spans.toList(), selection.start, triggerConfigs, swallowedAsSource = true)
+        rereadWholeText(_spans.toList(), selection.start, triggerConfigs)
     }
 
     /**
@@ -669,24 +669,20 @@ class HyphenTextState internal constructor(
             if (count == array.size) array = array.copyOf(count * 2).also { places = it }
             array[count++] = place
         }
+        val adder: (Int) -> Unit = ::add
         for (span in spans) {
-            when (span.style) {
-                is MarkupStyle.Escaped ->
-                    for (place in span.start until span.end.coerceAtMost(text.length)) add(place)
-                is MarkupStyle.InlineCode -> {
-                    for (place in span.start.coerceAtLeast(0) until span.end.coerceAtMost(text.length)) {
-                        if (MarkdownProcessor.isEscapable(text[place])) add(place)
-                    }
-                    blockStartUnder(span, spans, text)?.let(::add)
-                    checkboxUnder(span, text)?.let(::add)
-                    besideDollarsOf(span, text, ::add)
-                }
-                else -> {
-                    blockStartUnder(span, spans, text)?.let(::add)
-                    checkboxUnder(span, text)?.let(::add)
-                    besideDollarsOf(span, text, ::add)
+            if (span.style is MarkupStyle.Escaped) {
+                for (place in span.start until span.end.coerceAtMost(text.length)) add(place)
+                continue
+            }
+            if (span.style is MarkupStyle.InlineCode) {
+                for (place in span.start.coerceAtLeast(0) until span.end.coerceAtMost(text.length)) {
+                    if (MarkdownProcessor.isEscapable(text[place])) add(place)
                 }
             }
+            blockStartUnder(span, spans, text)?.let(::add)
+            checkboxUnder(span, text)?.let(::add)
+            besideDollarsOf(span, text, adder)
         }
         settingUnderAStyle(spans, text)?.let(::add)
         // A `$` right after a hidden character starts no math: in the file that character
@@ -720,7 +716,7 @@ class HyphenTextState internal constructor(
      * - In the file `$a$*b*` a star follows the second `$`, which ends the math. On screen
      *   a `b` follows it. That letter is hidden, so the math is still found.
      */
-    private inline fun besideDollarsOf(span: MarkupStyleRange, text: CharSequence, add: (Int) -> Unit) {
+    private fun besideDollarsOf(span: MarkupStyleRange, text: CharSequence, add: (Int) -> Unit) {
         val style = span.style
         val start = span.start.coerceIn(0, text.length)
         val end = span.end.coerceIn(start, text.length)
@@ -842,13 +838,6 @@ class HyphenTextState internal constructor(
 
     private fun isBareAddressIn(text: CharSequence, span: MarkupStyleRange): Boolean =
         MarkdownSerializer.isAddressByItsText(span, text)
-
-    /**
-     * False for a link the file wrote with brackets, `[text](address)`. Such a link keeps
-     * its address when its text changes, also when the two happen to be equal. An address
-     * with nothing around it, or in angle brackets, is a link because of its text.
-     */
-    private fun isWrittenBare(span: MarkupStyleRange): Boolean = span.origin.let { it == null || it.open == "<" }
 
     /**
      * The raw blocks of [spans] as start and end pairs in the text after a change of
@@ -1105,18 +1094,13 @@ class HyphenTextState internal constructor(
             rawLengthDifference > 0 -> {
                 val editStart = (cursorPosition - rawLengthDifference).coerceAtLeast(0)
                 val editEnd = cursorPosition.coerceIn(editStart, newText.length)
-                (editStart until editEnd).any { newText[it].isWhitespace() || newText[it] == '\u00A0' }
+                (editStart until editEnd).any { newText[it].isWhitespace() }
             }
             rawLengthDifference < 0 -> {
                 val deleteEnd = (changeOrigin - rawLengthDifference).coerceAtMost(previousText.length)
-                (changeOrigin until deleteEnd).any {
-                    val ch = previousText[it]
-                    ch.isWhitespace() || ch == '\u00A0' || ch == '\n'
-                }
+                (changeOrigin until deleteEnd).any { previousText[it].isWhitespace() }
             }
-            else -> newText.getOrNull(cursorPosition - 1)?.let {
-                it.isWhitespace() || it == '\u00A0' || it == '\n'
-            } == true
+            else -> newText.getOrNull(cursorPosition - 1)?.isWhitespace() == true
         }
 
         val isFirstChange = if (historyEnabled) !canUndo else !hasEmittedCheckpoint
@@ -1551,7 +1535,8 @@ class HyphenTextState internal constructor(
         // reads back depends on the markers. The first way of writing it that reads back
         // as its text and styles, with whatever addresses are links in that reading, says
         // which addresses are links.
-        for (written in writings(run, others)) {
+        for (write in writings(run, others)) {
+            val written = write()
             val read = try {
                 readFile(written)
             } catch (cancelled: CancellationException) {
@@ -1575,16 +1560,16 @@ class HyphenTextState internal constructor(
         return spans
     }
 
-    /** The ways an edited block may be written, in the order [writeRun] tries them. */
-    private fun writings(text: String, spans: List<MarkupStyleRange>): Sequence<String> = sequence {
+    /** The ways an edited block may be written, in the order [writeRun] tries them; each is written when it is asked for. */
+    private fun writings(text: String, spans: List<MarkupStyleRange>): List<() -> String> = buildList {
         val serializer = MarkdownSerializer
         if (spans.any { it.origin != null }) {
-            yield(serializer.serialize(text, spans, MarkdownSerializer.Markers.AsWritten, MarkdownSerializer.Placement.AsStyled))
+            add { serializer.serialize(text, spans, MarkdownSerializer.Markers.AsWritten, MarkdownSerializer.Placement.AsStyled) }
         }
-        yield(serializer.serialize(text, spans, MarkdownSerializer.Markers.Checked, MarkdownSerializer.Placement.AsStyled))
-        yield(serializer.serialize(text, spans, MarkdownSerializer.Markers.Checked))
-        yield(serializer.serialize(text, spans, MarkdownSerializer.Markers.Own))
-        yield(serializer.serialize(text, spans, MarkdownSerializer.Markers.Checked, MarkdownSerializer.Placement.EveryLine))
+        add { serializer.serialize(text, spans, MarkdownSerializer.Markers.Checked, MarkdownSerializer.Placement.AsStyled) }
+        add { serializer.serialize(text, spans, MarkdownSerializer.Markers.Checked) }
+        add { serializer.serialize(text, spans, MarkdownSerializer.Markers.Own) }
+        add { serializer.serialize(text, spans, MarkdownSerializer.Markers.Checked, MarkdownSerializer.Placement.EveryLine) }
     }
 
     /** Every address has one of these in it: a scheme, `www.` or an `@`. */
@@ -1863,7 +1848,7 @@ class HyphenTextState internal constructor(
                 activeTrigger = trigger.copy(startIndex = mapper.map(trigger.startIndex, cleanLength))
             }
         }
-        val read = spansAfterReread(spans, result, buffer.asCharSequence(), swallowedAsSource = true)
+        val read = spansAfterReread(spans, result, buffer.asCharSequence())
         val rawBlocks = read.filter { it.style is MarkupStyle.Passthrough }
         // A block that now reaches further has new styled text under it. Two more passes
         // are more than any case found needs; after them the reading is taken as it is.
@@ -2387,7 +2372,7 @@ class HyphenTextState internal constructor(
     // The fence lines can land where they are no fence: in front matter, or in a comment.
     // Then the block that does open takes in text below it, which keeps its markers.
     private fun reparseAfterCodeFenceToggle(baseSpans: List<MarkupStyleRange>, cursor: Int) =
-        rereadWholeText(baseSpans, cursor, triggerConfigs, swallowedAsSource = true)
+        rereadWholeText(baseSpans, cursor, triggerConfigs)
 
     /**
      * Reads the whole text again after a change to its blocks, and takes over what the
@@ -2403,7 +2388,6 @@ class HyphenTextState internal constructor(
         baseSpans: List<MarkupStyleRange>,
         cursor: Int,
         triggers: List<TriggerConfig>,
-        swallowedAsSource: Boolean = false,
     ) {
         val currentText = text
         val result = readMarkdown {
@@ -2419,8 +2403,8 @@ class HyphenTextState internal constructor(
                 selection = TextRange(result.newCursorPosition.coerceIn(0, length))
             }
         }
-        val read = spansAfterReread(baseSpans, result, textFieldState.text, swallowedAsSource)
-        val rawBlocks = if (swallowedAsSource) read.filter { it.style is MarkupStyle.Passthrough } else emptyList()
+        val read = spansAfterReread(baseSpans, result, textFieldState.text)
+        val rawBlocks = read.filter { it.style is MarkupStyle.Passthrough }
         if (rawBlocks.isEmpty()) {
             replaceSpans(read)
             return
@@ -2443,7 +2427,6 @@ class HyphenTextState internal constructor(
         baseSpans: List<MarkupStyleRange>,
         result: MarkdownProcessor.ProcessResult,
         textAfter: CharSequence,
-        swallowedAsSource: Boolean,
     ): List<MarkupStyleRange> {
         val nonBlockBase = withoutBlocks(baseSpans)
         val mappedBase = if (result.rawDeletions.isNotEmpty()) {
@@ -2457,9 +2440,9 @@ class HyphenTextState internal constructor(
         } else {
             nonBlockBase
         }
-        val suppressors = result.newSpans.filter {
-            it.style is MarkupStyle.InlineCode || (!swallowedAsSource && it.style is MarkupStyle.Passthrough)
-        }
+        // Styled text that a raw block now covers is kept: it is written into the text as
+        // its source by the caller.
+        val suppressors = result.newSpans.filter { it.style is MarkupStyle.InlineCode }
         val filteredBase = if (suppressors.isNotEmpty()) {
             SmartParseRange.suppressInlineStylesInRanges(mappedBase, suppressors)
         } else {
@@ -2477,20 +2460,7 @@ class HyphenTextState internal constructor(
         }
         val merged = SpanManager.consolidateSpans(SpanManager.mergeSpans(keptBase, result.newSpans, textAfter))
         val withoutCrossings = withoutRawAcrossHeadingEdges(SpanManager.refreshRawBlocks(merged, textAfter), textAfter)
-        val settled = if (swallowedAsSource) withoutCrossings else withoutHeadingsInsideComments(withoutCrossings)
-        return withAddressesAsAFileHasThem(settled, textAfter, 0, textAfter.length)
-    }
-
-    /**
-     * [spans] without the headings on lines that start inside a comment. The hashes of
-     * such a heading would be text of the comment, and the line no heading.
-     */
-    private fun withoutHeadingsInsideComments(spans: List<MarkupStyleRange>): List<MarkupStyleRange> {
-        val comments = spans.filter { RawRegions.isComment((it.style as? MarkupStyle.Passthrough)?.rawMarkdown ?: return@filter false) }
-        if (comments.isEmpty()) return spans
-        return spans.filterNot { heading ->
-            heading.style in StyleSets.allHeadings && comments.any { heading.start > it.start && heading.start < it.end }
-        }
+        return withAddressesAsAFileHasThem(withoutCrossings, textAfter, 0, textAfter.length)
     }
 
     private fun replaceSpanInternal(
@@ -3117,7 +3087,7 @@ class HyphenTextState internal constructor(
      * file, so they are written into it, as they are when a fence is typed above it.
      */
     private fun mergeBlockSpansFromMarkdown(baseSpans: List<MarkupStyleRange>, cursor: Int) =
-        rereadWholeText(baseSpans, cursor, emptyList(), swallowedAsSource = true)
+        rereadWholeText(baseSpans, cursor, emptyList())
 
     /**
      * Reads the blocks again after lines were indented or outdented. How far a line is
@@ -3126,7 +3096,7 @@ class HyphenTextState internal constructor(
      * that is moved in can leave its fence open, as in [mergeBlockSpansFromMarkdown].
      */
     internal fun rereadAfterIndent() =
-        rereadWholeText(_spans.toList(), selection.start, emptyList(), swallowedAsSource = true)
+        rereadWholeText(_spans.toList(), selection.start, emptyList())
 
     /**
      * Reads the blocks again after this text was put together from two sections of a note
@@ -3136,7 +3106,7 @@ class HyphenTextState internal constructor(
      * Styled text that a raw block now covers is written as its source, as it is when the
      * block is typed above it in one text: the file below the edit stays what it was.
      */
-    internal fun rereadBlocks() = rereadWholeText(_spans.toList(), selection.start, emptyList(), swallowedAsSource = true)
+    internal fun rereadBlocks() = rereadWholeText(_spans.toList(), selection.start, emptyList())
 
     /**
      * Puts [style] on the selection or takes it off, and says whether it did.
