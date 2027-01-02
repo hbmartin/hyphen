@@ -32,7 +32,7 @@ Three rules:
 
 1. **A file that is not UTF-8 is shown and never saved.** Decoding it loosely puts a replacement mark where each bad byte was, and a save would write those marks over the bytes.
 2. **A note that does not write back as its file is shown and never saved.** The library writes every untouched block from the file's own characters, so this check passes for every one of the more than 13,000 inputs in the test corpus. It is there for the file nobody has seen yet. Without it the first save would rewrite the file whatever the user typed.
-3. **A file that cannot be read as Markdown opens as plain text.** `state.parseFailure` is then not null. Such a note can be edited and saved; nothing in it is styled.
+3. **A file that cannot be read as Markdown opens as plain text.** `state.parseFailure` is then not null. Such a note can be edited and saved; nothing in it is styled. One case is decided before the parser runs: a line that opens more than 1,000 quotes and list items gives a `MarkdownTooDeepException`, because the parser's memory grows with the square of that depth (25,000 `>` on one line need more than 4 GB).
 
 The text handed to the state is the file as it is: byte order mark, `\r\n` line ends, front matter, Obsidian links and comments. Do not normalize anything first. `toMarkdown()` gives them all back.
 

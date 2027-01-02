@@ -24,6 +24,84 @@ class NestingLimitTest {
     }
 
     @Test
+    fun aLineThatOpensMoreThanAThousandQuotesOrItemsIsNotGivenToTheParser() {
+        // The parser's memory grows with the square of this depth. These two need more
+        // than 4 GB in it; here they open at once.
+        for (source in listOf(
+            "> ".repeat(50_000) + "a",
+            "> " + "- ".repeat(30_000) + "x\n" + ">\n".repeat(30_000),
+            "1. ".repeat(20_000) + "x\n",
+        )) {
+            val state = HyphenTextState(source)
+            assertEquals(source, state.text)
+            assertTrue(state.spans.isEmpty())
+            assertTrue(state.parseFailure is MarkdownTooDeepException, "${state.parseFailure}")
+            assertEquals(source, state.toMarkdown())
+        }
+    }
+
+    @Test
+    fun theLimitIsAThousandMarkersOnOneLine() {
+        val limit = JetBrainsMarkdownEngine.MAX_MARKERS_ON_A_LINE
+        assertEquals(1000, limit)
+        val atTheLimit = HyphenTextState(">".repeat(limit) + " x\n")
+        assertEquals(null, atTheLimit.parseFailure)
+        val over = HyphenTextState("text\n\n" + ">".repeat(limit + 1) + " x\n")
+        assertEquals(limit + 1, (over.parseFailure as MarkdownTooDeepException).markers)
+        assertEquals("text\n\n" + ">".repeat(limit + 1) + " x\n", over.toMarkdown())
+        // Deep nesting over many lines is the parser's to read, as before.
+        val overLines = HyphenTextState((0 until 1200).joinToString("\n") { "  ".repeat(it) + "- a" } + "\n")
+        assertEquals(null, overLines.parseFailure)
+    }
+
+    @Test
+    fun typingOnePastTheLimitKeepsTheTextAndSaysSo() {
+        val limit = JetBrainsMarkdownEngine.MAX_MARKERS_ON_A_LINE
+        val state = HyphenTextState(">".repeat(limit) + " x\n")
+        state.moveCaretTo(0)
+        state.insertText(">")
+        assertEquals(">".repeat(limit + 1) + " x\n", state.text)
+        assertTrue(state.parseFailure is MarkdownTooDeepException)
+    }
+
+    @Test
+    fun markersAreCountedAtTheStartOfEachLine() {
+        fun count(text: String) = JetBrainsMarkdownEngine.markersOnTheDeepestLine(text)
+        assertEquals(0, count(""))
+        assertEquals(0, count("plain text > with - marks 1. inside"))
+        assertEquals(1, count("> a"))
+        assertEquals(1, count(">"))
+        assertEquals(3, count(">>> a"))
+        assertEquals(3, count("> > > a"))
+        assertEquals(3, count(" >\t> > a"))
+        assertEquals(1, count("- a"))
+        assertEquals(1, count("-"))
+        assertEquals(1, count("-\n"))
+        assertEquals(1, count("-\ta"))
+        assertEquals(0, count("-a"))
+        assertEquals(0, count("--"))
+        assertEquals(2, count("+ * a"))
+        assertEquals(3, count("- - -"))
+        assertEquals(1, count("1. a"))
+        assertEquals(1, count("12) a"))
+        assertEquals(1, count("1."))
+        assertEquals(1, count("0.\n"))
+        assertEquals(1, count("9.\tx"))
+        assertEquals(0, count("1.a"))
+        assertEquals(0, count("1: a"))
+        assertEquals(0, count("12"))
+        assertEquals(0, count("1"))
+        assertEquals(4, count("> 1. - > a"))
+        assertEquals(2, count("> 1. 2 - a"))
+        // The deepest line counts, wherever it stands.
+        assertEquals(3, count("> a\n> > > b\n> > c"))
+        assertEquals(3, count("a\n\n> - 1. b"))
+        assertEquals(2, count("a\n> > b"))
+        assertEquals(2, count("> > b\na"))
+        assertEquals(1, count("a\n>"))
+    }
+
+    @Test
     fun thousandsOfNestedListsOpen() {
         assertOpensAndSavesUnchanged((0 until 1500).joinToString("\n") { "  ".repeat(it) + "- a" } + "\n")
     }

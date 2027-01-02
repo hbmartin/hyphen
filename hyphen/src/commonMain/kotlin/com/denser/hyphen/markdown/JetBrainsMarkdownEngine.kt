@@ -132,6 +132,8 @@ internal object JetBrainsMarkdownEngine {
         val rawPieces = rawPiecesIn(shieldedInput, escapes)
         val rawRegions = rawPieces.regions
         val normalizedInput = masked(shieldedInput, rawRegions, rawPieces.frontMatter)
+        val markers = markersOnTheDeepestLine(normalizedInput)
+        if (markers > MAX_MARKERS_ON_A_LINE) throw MarkdownTooDeepException(markers)
         val root = parser.buildMarkdownTreeFromString(normalizedInput as CharSequence)
 
         val mentionSchemes = triggerConfigs.map { it.scheme }.toHashSet()
@@ -245,6 +247,58 @@ internal object JetBrainsMarkdownEngine {
      * and saves unchanged. Without a limit, a line of a few thousand `>` overflows the stack.
      */
     internal const val MAX_NESTING = 100
+
+    /**
+     * How many quotes and list items one line may open. The parser keeps an array for
+     * every level, each as long as the nesting is deep, so its memory grows with the
+     * square of the depth: 25,000 quote markers on one line need more than 4 GB. No note
+     * nests like that. A text that does is not given to the parser: the read fails with
+     * [MarkdownTooDeepException], and the editor shows the text as it is.
+     */
+    internal const val MAX_MARKERS_ON_A_LINE = 1000
+
+    /**
+     * The largest number of quote and list markers that any line of [text] starts with.
+     * Every `>`, every bullet and every number with its dot or bracket counts, with the
+     * spaces between them. A rule written `- - -` counts as three, which is more than it
+     * opens and does no harm.
+     */
+    internal fun markersOnTheDeepestLine(text: CharSequence): Int {
+        val length = text.length
+        var deepest = 0
+        var i = 0
+        while (i < length) {
+            var markers = 0
+            while (i < length) {
+                val c = text[i]
+                if (c == ' ' || c == '\t') {
+                    i++
+                } else if (c == '>') {
+                    markers++
+                    i++
+                } else if ((c == '-' || c == '+' || c == '*') && endsMarker(text, i + 1)) {
+                    markers++
+                    i++
+                } else if (c in '0'..'9') {
+                    var end = i
+                    while (end < length && text[end] in '0'..'9') end++
+                    if (end >= length || (text[end] != '.' && text[end] != ')') || !endsMarker(text, end + 1)) break
+                    markers++
+                    i = end + 1
+                } else {
+                    break
+                }
+            }
+            if (markers > deepest) deepest = markers
+            while (i < length && text[i] != '\n') i++
+            i++
+        }
+        return deepest
+    }
+
+    /** True when a list marker that ends before [index] has a space, a line end or nothing after it. */
+    private fun endsMarker(text: CharSequence, index: Int): Boolean =
+        index >= text.length || text[index] == ' ' || text[index] == '\t' || text[index] == '\n'
 
     /**
      * Walks each top-level block on its own. A block that turns out to nest too deeply is

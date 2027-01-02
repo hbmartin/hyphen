@@ -1,6 +1,2 @@
 # input	rule	mode	kind	hash	status	note
 # status is todo (a fault to fix) or accepted (looked at and agreed). See docs/testing.md.
-full: empty quoted lines after a deep list	Pathological	Normal	threw-StackOverflowError	8349ea08f0a4	todo
-full: many checkbox look-alikes	Pathological	Normal	threw-MarkdownParsingException	440b0ec7e7db	todo
-full: nested block quotes	Pathological	Normal	threw-StackOverflowError	703c5876f376	todo
-full: nested strong and emphasis	Pathological	Normal	threw-StackOverflowError	e2b50e332494	todo
