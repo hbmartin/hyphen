@@ -417,6 +417,21 @@ internal object BlockStyleManager {
             return !startsStyled
         }
 
+        // A line is a task item when the file says so, not when its text reads like one:
+        // `+ **[x] one**` is a bullet whose bold text starts with "[x]", and those
+        // brackets are its text. Taking them for a checkbox would delete them.
+        fun isTaskLine(lineStart: Int, lineEnd: Int): Boolean = spans.any {
+            (it.style is MarkupStyle.CheckboxChecked || it.style is MarkupStyle.CheckboxUnchecked) &&
+                it.start < lineEnd && it.end > lineStart
+        }
+
+        fun checkboxLengthOf(unindented: String, lineStart: Int, lineEnd: Int): Int =
+            if (!isTaskLine(lineStart, lineEnd)) {
+                0
+            } else {
+                maxOf(matchCheckboxUncheckedPrefixLength(unindented), matchCheckboxCheckedPrefixLength(unindented))
+            }
+
         // A quote holds the lines inside it: a list item or a task item in a quote starts
         // after the quote's markers, and that is where its marker is put, changed or taken
         // away. The quote itself is put on and taken off at the start of the line.
@@ -428,14 +443,11 @@ internal object BlockStyleManager {
         val firstAfterQuote = bufferText.substring(lineStarts.first() + firstLead, firstLineEnd)
         val firstUnindented = firstAfterQuote.substring(leadingIndentLength(firstAfterQuote))
 
+        val firstCheckboxLen = checkboxLengthOf(firstUnindented, lineStarts.first(), firstLineEnd)
         val isRemoving = isBlockLine(lineStarts.first()) && when (style) {
-            is MarkupStyle.CheckboxUnchecked, is MarkupStyle.CheckboxChecked ->
-                matchCheckboxUncheckedPrefixLength(firstUnindented) > 0 ||
-                    matchCheckboxCheckedPrefixLength(firstUnindented) > 0
+            is MarkupStyle.CheckboxUnchecked, is MarkupStyle.CheckboxChecked -> firstCheckboxLen > 0
             is MarkupStyle.OrderedList -> matchOrderedPrefixLength(firstUnindented) > 0
-            is MarkupStyle.BulletList -> matchBulletPrefixLength(firstUnindented) > 0 &&
-                matchCheckboxUncheckedPrefixLength(firstUnindented) == 0 &&
-                matchCheckboxCheckedPrefixLength(firstUnindented) == 0
+            is MarkupStyle.BulletList -> matchBulletPrefixLength(firstUnindented) > 0 && firstCheckboxLen == 0
             is MarkupStyle.Blockquote -> firstLead > 0
             else -> false
         }
@@ -477,14 +489,7 @@ internal object BlockStyleManager {
             val unindentedText = lineText.substring(leadingIndentLen)
 
             val orderedLen = if (marked) matchOrderedPrefixLength(unindentedText) else 0
-            val checkboxLen = if (marked) {
-                maxOf(
-                    matchCheckboxUncheckedPrefixLength(unindentedText),
-                    matchCheckboxCheckedPrefixLength(unindentedText)
-                )
-            } else {
-                0
-            }
+            val checkboxLen = if (marked) checkboxLengthOf(unindentedText, lineStart, lineEnd) else 0
             val bulletLen = if (marked) matchBulletPrefixLength(unindentedText) else 0
 
             // A task item's prefix is its marker and its checkbox together.
@@ -534,7 +539,13 @@ internal object BlockStyleManager {
                     if (existingPrefix != actualPrefix) {
                         buffer.replace(prefixStart, prefixStart + existingPrefixLen, actualPrefix)
                         val diff = actualPrefix.length - existingPrefixLen
-                        currentSpans = SpanManager.shiftSpans(currentSpans, prefixStart, diff, push = true)
+                        currentSpans = if (diff < 0) {
+                            // The end of the old marker is what goes: the item's styles
+                            // start after the new marker, and the line starts where it did.
+                            SpanManager.shiftSpans(currentSpans, prefixStart + actualPrefix.length, diff)
+                        } else {
+                            SpanManager.shiftSpans(currentSpans, prefixStart, diff, push = true)
+                        }
                     }
                 } else {
                     buffer.insert(prefixStart, actualPrefix)
