@@ -637,4 +637,56 @@ class HyphenDocumentTest {
         assertEquals("hello", document.toMarkdown())
         assertEquals(SectionCaret(0, 5), document.locate(99))
     }
+
+    // ---- references across sections --------------------------------------------------------
+
+    @Test
+    fun aReferenceFindsADefinitionInAnotherSectionOnceTheyAreShared() {
+        val document = document("See [text][ref] and a note[^n].\n\nmiddle\n\n[ref]: /address\n\n[^n]: The note.\n")
+        assertEquals(4, document.sectionCount)
+        assertEquals(emptyList(), document.section(0).referenceLinks, "a section alone does not see the others")
+        assertEquals(emptyList(), document.section(0).footnotes)
+
+        val shared = document.shareReferences()
+        assertEquals(mapOf("ref" to "/address"), shared.linkDefinitions)
+        assertEquals(setOf("n"), shared.footnoteLabels)
+        assertEquals(mapOf("n" to 1), shared.footnoteNumbers)
+        assertEquals(shared, document.noteReferences)
+        assertEquals(listOf("/address"), document.section(0).referenceLinks.map { it.url })
+        assertEquals(listOf(1), document.section(0).footnotes.map { it.number })
+        assertEquals(listOf(1), document.section(3).footnotes.map { it.number }, "the definition has the number too")
+        assertFalse(document.isLoaded(1), "a section with no bracket in it is not read for this")
+    }
+
+    @Test
+    fun footnotesAreNumberedThroughTheNoteAndLeadAcrossSections() {
+        val document = document("one[^b]\n\ntwo[^a] and[^b]\n\n[^a]: A.\n\n[^b]: B.\n")
+        document.shareReferences()
+        assertEquals(listOf(1), document.section(0).footnotes.map { it.number })
+        assertEquals(listOf(2, 1), document.section(1).footnotes.map { it.number })
+        assertEquals(SectionCaret(3, 0), document.footnoteCounterpart(0, 3), "from a reference to its definition")
+        assertEquals(SectionCaret(0, 3), document.footnoteCounterpart(3, 0), "and back to the first reference")
+        assertEquals(SectionCaret(2, 0), document.footnoteCounterpart(1, 4))
+        assertNull(document.footnoteCounterpart(0, 0), "no footnote there")
+    }
+
+    @Test
+    fun sectionsMadeByAJoinKeepWhatWasShared() {
+        val document = document("See [ref].\n\nmore\n\n[ref]: /address\n")
+        document.shareReferences()
+        document.edit(1, joinPrevious = true) { shift -> Edit.Delete(shift - 1, shift) }
+        assertEquals("See [ref].\nmore\n\n[ref]: /address\n", document.toMarkdown())
+        assertEquals(listOf("/address"), document.section(0).referenceLinks.map { it.url })
+        assertValid(document)
+    }
+
+    @Test
+    fun sharingChangesNoTextAndNoSave() {
+        val source = "See [text][ref].\n\n[ref]: /address\n\nnote[^1]\n\n[^1]: The note.\n"
+        val document = document(source)
+        document.shareReferences()
+        assertEquals(source, document.toMarkdown())
+        assertEquals(source, document.plainText())
+        assertValid(document)
+    }
 }

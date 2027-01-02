@@ -13,6 +13,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -241,6 +242,18 @@ data class AlertStyles(
 }
 
 /**
+ * How footnotes are drawn. A footnote stays in the text as it is written: `[^1]`.
+ *
+ * @property reference Applied to a reference `[^1]` that has a definition: raised and small.
+ * @property definitionLabel Applied to the `[^1]` that starts a definition.
+ */
+@Immutable
+data class FootnoteStyle(
+    val reference: SpanStyle = SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 0.75.em),
+    val definitionLabel: SpanStyle = SpanStyle(fontWeight = FontWeight.Bold),
+)
+
+/**
  * Visual configuration for bullet lists, ordered lists, and checklists.
  *
  * @property bullet Styling and optional visual marker override for unordered list items.
@@ -371,6 +384,7 @@ data class HyphenThemeColors(
  * @property code Inline code and fenced code block styling, chrome flags, and [CodeHighlighter].
  * @property blockquote Blockquote text, bar, and optional background highlight.
  * @property alerts What a GitHub alert adds to a blockquote: its label and icon.
+ * @property footnotes Footnote references and the labels of their definitions.
  * @property lists Bullet/ordered list and checkbox label styling.
  * @property divider Horizontal rule styling.
  * @property link Applied to [com.denser.hyphen.model.MarkupStyle.Link] spans.
@@ -389,6 +403,7 @@ data class HyphenStyleConfig(
     val mentions: MentionStyles = MentionStyles(),
     val indentSpaces: Int = 2,
     val alerts: AlertStyles = AlertStyles(),
+    val footnotes: FootnoteStyle = FootnoteStyle(),
 ) {
     companion object {
         /** Default language list shown in [com.denser.hyphen.ui.code.CodeLanguagePicker]. */
@@ -476,8 +491,9 @@ class HyphenStyleConfigBuilder internal constructor(base: HyphenStyleConfig) {
     var mentions: MentionStyles = base.mentions
     var indentSpaces: Int = base.indentSpaces
     var alerts: AlertStyles = base.alerts
+    var footnotes: FootnoteStyle = base.footnotes
 
     internal fun build() = HyphenStyleConfig(
-        inline, headings, code, blockquote, lists, divider, link, mentions, indentSpaces, alerts,
+        inline, headings, code, blockquote, lists, divider, link, mentions, indentSpaces, alerts, footnotes,
     )
 }

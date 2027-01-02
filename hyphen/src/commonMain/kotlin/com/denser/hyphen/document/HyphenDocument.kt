@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
+import com.denser.hyphen.markdown.References
+import com.denser.hyphen.model.NoteReferences
 import com.denser.hyphen.markdown.MarkdownProcessor
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.model.TriggerConfig
@@ -117,10 +119,58 @@ class HyphenDocument(
         section.state ?: HyphenTextState(section.source ?: "", triggerConfigs, sectionFormat, null, startsNote = isFirst(section))
             .also { adopt(section, it) }
 
+    /** What [shareReferences] last gave every section. */
+    var noteReferences: NoteReferences = NoteReferences.None
+        private set
+
+    /**
+     * Collects the link definitions and footnotes of the whole note and gives them to every
+     * section, so that a reference finds a definition that stands in another section and
+     * footnotes are numbered through the note. A section that is not read yet is read only
+     * when its text has a `[` in it.
+     *
+     * Call it after loading and after an edit that may have changed a definition or a
+     * footnote. Sections made later by a join or a cut are given the same until it is
+     * called again. It changes how references are drawn and nothing else: the text, the
+     * styles and the saved file do not depend on it.
+     */
+    fun shareReferences(): NoteReferences {
+        val parts = ArrayList<References.Own>(sections.size)
+        for (section in sections) {
+            val unread = section.source
+            if (section.state == null && unread != null && !References.mayHoldOne(unread)) continue
+            parts += stateOf(section).ownReferences()
+        }
+        val shared = References.ofNote(parts)
+        noteReferences = shared
+        for (section in sections) section.state?.noteReferences = shared
+        return shared
+    }
+
+    /**
+     * Where the footnote at [offset] of section [index] leads, in any section: from a
+     * reference to the start of its definition, and from a definition to the first
+     * reference to it. Null when there is no footnote there or it has no other end.
+     */
+    fun footnoteCounterpart(index: Int, offset: Int): SectionCaret? {
+        val from = section(index).footnotes.firstOrNull { offset >= it.start && offset <= it.end } ?: return null
+        val label = NoteReferences.normalizedLabel(from.label)
+        for (i in sections.indices) {
+            val unread = sections[i].source
+            if (sections[i].state == null && unread != null && !References.mayHoldOne(unread)) continue
+            val other = stateOf(sections[i]).footnotes.firstOrNull {
+                it.isDefinition != from.isDefinition && NoteReferences.normalizedLabel(it.label) == label
+            } ?: continue
+            return SectionCaret(i, other.start)
+        }
+        return null
+    }
+
     /** Front matter is read only in the first section: only there does the note start. */
     private fun isFirst(section: Section): Boolean = sections.firstOrNull() === section
 
     private fun adopt(section: Section, state: HyphenTextState) {
+        state.noteReferences = noteReferences
         state.historyEnabled = false
         state.onCheckpoint = { snapshot, force -> checkpoint(section, snapshot, force) }
         state.onUndo = { undo() }

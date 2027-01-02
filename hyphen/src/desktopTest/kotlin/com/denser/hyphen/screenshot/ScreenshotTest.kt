@@ -242,6 +242,27 @@ class ScreenshotTest {
         largeHeight = 840,
     )
 
+    @Test
+    fun references() = pictures(
+        name = "references",
+        markdown = """
+            A [full][ref] link, a [collapsed][] one, a [shortcut], and [none] with no definition.
+
+            Text with a footnote[^1] and a named one[^note], and plain [1].
+
+            [ref]: https://example.com/ref "Title"
+            [collapsed]: https://example.com/c
+            [shortcut]: https://example.com/s
+
+            [^1]: The first note.
+            [^note]: The named note, with *italic* text.
+        """.trimIndent() + "\n",
+        height = 300,
+        rightToLeft = "קישור [טקסט][ref] והערה[^1]\n\n[ref]: https://example.com\n\n[^1]: הערה\n",
+        rightToLeftHeight = 130,
+        largeHeight = 1000,
+    )
+
     // ---- the comparison itself --------------------------------------------------------
 
     private fun image(width: Int, height: Int, value: (Int, Int) -> Int) =

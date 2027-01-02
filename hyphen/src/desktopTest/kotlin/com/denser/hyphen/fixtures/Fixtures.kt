@@ -61,7 +61,15 @@ object Fixtures {
         val alerts = state.alerts.map { alert ->
             "Alert(${alert.type.marker}) ${EditScript.quote(text.substring(alert.start, alert.end))}"
         }
-        return styles + alerts
+        // So are a reference link whose definition is found, and a footnote.
+        val links = state.referenceLinks.map { link ->
+            "Link(${link.url}) ${EditScript.quote(text.substring(link.textStart, link.textEnd))}"
+        }
+        val footnotes = state.footnotes.map { note ->
+            val name = if (note.isDefinition) "FootnoteDefinition" else "FootnoteReference"
+            "$name ${EditScript.quote(text.substring(note.start, note.end))}"
+        }
+        return styles + alerts + links + footnotes
     }
 }
 
@@ -94,7 +102,9 @@ class Expectation(
         val state = HyphenTextState(source)
         val drawn = Fixtures.describe(source).toSet()
         val names = state.spans.map { Fixtures.styleName(it.style).substringBefore('(') }.toSet() +
-            (if (state.alerts.isEmpty()) emptySet() else setOf("Alert"))
+            (if (state.alerts.isEmpty()) emptySet() else setOf("Alert")) +
+            (if (state.referenceLinks.isEmpty()) emptySet() else setOf("Link")) +
+            state.footnotes.map { if (it.isDefinition) "FootnoteDefinition" else "FootnoteReference" }
         return buildList {
             if (text != null && state.text != text) add("text ${EditScript.quote(text)}")
             present.filter { it !in drawn }.forEach { add(it) }

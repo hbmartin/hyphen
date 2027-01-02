@@ -21,7 +21,11 @@ import com.denser.hyphen.markdown.MarkdownProcessor
 import com.denser.hyphen.markdown.MarkdownSerializer
 import com.denser.hyphen.markdown.Alerts
 import com.denser.hyphen.markdown.RawRegions
+import com.denser.hyphen.markdown.References
 import com.denser.hyphen.model.AlertRange
+import com.denser.hyphen.model.FootnoteRange
+import com.denser.hyphen.model.NoteReferences
+import com.denser.hyphen.model.ReferenceLinkRange
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.model.SpanInputDevice
@@ -133,6 +137,54 @@ class HyphenTextState internal constructor(
      * time it is read, and reading it in a composable recomposes when either changes.
      */
     val alerts: List<AlertRange> get() = Alerts.find(textFieldState.text, _spans)
+
+    /**
+     * The link definitions and footnotes of the rest of the note, when this editor holds
+     * one section of a long note. [com.denser.hyphen.document.HyphenDocument.shareReferences]
+     * sets it. With [NoteReferences.None], the default, only what is in [text] counts.
+     */
+    var noteReferences: NoteReferences by mutableStateOf(NoteReferences.None)
+
+    /**
+     * The reference links in [text] whose definition is found: `[text][label]`, `[text][]`
+     * and `[label]` with a `[label]: address` in the note.
+     *
+     * A reference link stays in [text] as it is written, and in [spans] as a
+     * [MarkupStyle.Passthrough]. This list is worked out from the two each time it is read.
+     */
+    val referenceLinks: List<ReferenceLinkRange>
+        get() = References.find(textFieldState.text, _spans, noteReferences).links
+
+    /**
+     * The footnotes in [text]: every `[^label]` that has a definition, and the `[^label]`
+     * that starts each definition. Worked out from [text] and [spans] each time it is read.
+     */
+    val footnotes: List<FootnoteRange>
+        get() = References.find(textFieldState.text, _spans, noteReferences).footnotes
+
+    /** What [text] adds to the references of a note: its own definitions and footnote uses. */
+    internal fun ownReferences(): References.Own =
+        References.find(textFieldState.text, _spans, NoteReferences.None).own
+
+    /**
+     * Where the footnote at [offset] leads: from a reference to the start of its definition,
+     * and from a definition to the first reference to it. Null when there is no footnote at
+     * [offset], or its other end is not in [text].
+     */
+    fun footnoteCounterpart(offset: Int): Int? {
+        val all = footnotes
+        val from = all.firstOrNull { offset >= it.start && offset <= it.end } ?: return null
+        val label = NoteReferences.normalizedLabel(from.label)
+        return all.firstOrNull {
+            it.isDefinition != from.isDefinition && NoteReferences.normalizedLabel(it.label) == label
+        }?.start
+    }
+
+    /** Puts the caret at [offset] of [text]. The field brings it into view as for any move of the caret. */
+    fun moveCaretTo(offset: Int) {
+        val at = offset.coerceIn(0, textFieldState.text.length)
+        textFieldState.edit { selection = TextRange(at) }
+    }
 
     /**
      * The error from the most recent read of the text as Markdown that failed, or `null`

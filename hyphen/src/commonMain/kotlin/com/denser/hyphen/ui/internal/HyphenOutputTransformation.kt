@@ -16,8 +16,10 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.takeOrElse
 import com.denser.hyphen.markdown.CodeFenceInfo
 import com.denser.hyphen.markdown.CodeFenceUtils
+import com.denser.hyphen.markdown.References
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
+import com.denser.hyphen.model.NoteReferences
 import com.denser.hyphen.state.BlockStyleManager
 import com.denser.hyphen.state.HyphenTextState
 import com.denser.hyphen.ui.code.CodeHighlight
@@ -55,6 +57,31 @@ internal class HyphenOutputTransformation(
     private var lastHighlighter: CodeHighlighter? = null
     private val visualEditCache = VisualEditCache()
 
+    // The reference links and footnotes of the text last shown, kept as the visual edits are.
+    private var referencesText: CharSequence? = null
+    private var referencesVersion = -1
+    private var referencesOuter: NoteReferences? = null
+    private var references: References.Found = References.Found.NONE
+
+    private fun referencesOf(
+        text: CharSequence,
+        spans: List<MarkupStyleRange>,
+        spansVersion: Int,
+        outer: NoteReferences,
+    ): References.Found {
+        val known = referencesText
+        if (known != null && referencesVersion == spansVersion && referencesOuter == outer &&
+            (known === text || known.contentEquals(text))
+        ) {
+            return references
+        }
+        references = References.find(text, spans, outer)
+        referencesText = text
+        referencesVersion = spansVersion
+        referencesOuter = outer
+        return references
+    }
+
     private val revealState: State<RevealState> = derivedStateOf {
         computeRevealState(
             state = state,
@@ -82,6 +109,16 @@ internal class HyphenOutputTransformation(
         val alertIcons = !singleLine && cfg.alerts.showIcons
         visualEditCache.update(sourceText, spans, spansVersion, cfg.lists.bullet.marker, alertIcons)
         val alerts = visualEditCache.alerts
+        val references = referencesOf(sourceText, spans, spansVersion, state.noteReferences)
+        // Raw pieces that are drawn as what they are, not as source: by where they start.
+        var drawnPieces: HashSet<Int>? = null
+        if (alerts.isNotEmpty() || references.links.isNotEmpty() || references.footnotes.isNotEmpty()) {
+            val starts = HashSet<Int>()
+            for (alert in alerts) starts.add(alert.markerStart)
+            for (link in references.links) starts.add(link.start)
+            for (note in references.footnotes) starts.add(note.start)
+            drawnPieces = starts
+        }
         val visualEdits = visualEditCache.edits
         val visualIndex = visualEditCache.index
         painterHolder.visualIndex = visualIndex
@@ -232,12 +269,23 @@ internal class HyphenOutputTransformation(
                             dividerPainters += ThematicBreakSpanPainter(TextRange(visualStart, visualEnd), cfg.divider)
                         }
                     }
-                    // The marker of an alert is its label, styled below.
-                    else -> if (alerts.none { it.markerStart == span.start && it.markerEnd == span.end }) {
+                    // The marker of an alert, a reference link and a footnote are styled below.
+                    else -> if (drawnPieces?.contains(span.start) != true) {
                         addStyle(cfg.code.blockStyle, visualStart, visualEnd)
                     }
                 }
             }
+        }
+
+        for (link in references.links) {
+            val from = visualIndex.toVisual(link.textStart).coerceIn(0, textLen)
+            val to = visualIndex.toVisual(link.textEnd).coerceIn(0, textLen)
+            if (from < to) addStyle(cfg.link, from, to)
+        }
+        for (note in references.footnotes) {
+            val from = visualIndex.toVisual(note.start).coerceIn(0, textLen)
+            val to = visualIndex.toVisual(note.end).coerceIn(0, textLen)
+            if (from < to) addStyle(if (note.isDefinition) cfg.footnotes.definitionLabel else cfg.footnotes.reference, from, to)
         }
 
         var alertLooks: HashMap<Int, AlertStyle>? = null
