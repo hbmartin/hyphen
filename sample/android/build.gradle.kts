@@ -41,8 +41,17 @@ android {
         }
     }
     testOptions {
-        // The screen tests run the real activity on the JVM, and it needs its theme and strings.
-        unitTests.isIncludeAndroidResources = true
+        unitTests {
+            // The screen tests run the real activity on the JVM, and it needs its theme and strings.
+            isIncludeAndroidResources = true
+            all {
+                // Robolectric fetches the Android it runs the tests on when they first
+                // need it: 200 MB more, taken from the same mirror as its runtime (see
+                // settings.gradle.kts).
+                it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+                it.systemProperty("robolectric.dependency.repo.id", "maven-central-mirror")
+            }
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
