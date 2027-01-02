@@ -1,0 +1,13 @@
+{
+  "id": "fault-27-a-written-link-whose-text-is-its-address-is-lost-when-its-text-is-edited",
+  "foundBy": "review of pull request 2, checked by hand",
+  "rule": "ExpectedSave",
+  "kind": "styles",
+  "note": "A link written with brackets whose text happens to be its address, with a title. The editor took it for a bare address because text and address were equal, so a letter typed into the text dropped the link: the file lost the brackets, the address and the title.",
+  "userReachable": "yes",
+  "source": "[https://example.com](https://example.com \"Docs\")\n",
+  "expectedSave": "[hXttps://example.com](https://example.com \"Docs\")\n",
+  "script": [
+    "insert 1 \"X\""
+  ]
+}

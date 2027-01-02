@@ -569,9 +569,16 @@ class HyphenTextState internal constructor(
 
     private fun isBareAddressIn(text: CharSequence, span: MarkupStyleRange): Boolean {
         val url = (span.style as? MarkupStyle.Link)?.url ?: return false
-        return MarkdownSerializer.isBareAutolinkUrl(url) && span.end <= text.length &&
+        return isWrittenBare(span) && MarkdownSerializer.isBareAutolinkUrl(url) && span.end <= text.length &&
             span.end - span.start == url.length && text.regionMatches(span.start, url, 0, url.length)
     }
+
+    /**
+     * False for a link the file wrote with brackets, `[text](address)`. Such a link keeps
+     * its address when its text changes, also when the two happen to be equal. An address
+     * with nothing around it, or in angle brackets, is a link because of its text.
+     */
+    private fun isWrittenBare(span: MarkupStyleRange): Boolean = span.origin.let { it == null || it.open == "<" }
 
     /**
      * The raw blocks of [spans] as start and end pairs in the text after a change of
@@ -1742,7 +1749,12 @@ class HyphenTextState internal constructor(
      * one. So the text is replaced by what the reading made of it, and the styles that
      * were there are moved along. Styles inside code and raw blocks are dropped.
      */
-    private fun rereadWholeText(baseSpans: List<MarkupStyleRange>, cursor: Int, triggers: List<TriggerConfig>) {
+    private fun rereadWholeText(
+        baseSpans: List<MarkupStyleRange>,
+        cursor: Int,
+        triggers: List<TriggerConfig>,
+        swallowedAsSource: Boolean = false,
+    ) {
         val currentText = text
         val result = readMarkdown {
             MarkdownProcessor.process(currentText, cursor, triggers, escapes = shieldFor(baseSpans, currentText))
@@ -1771,7 +1783,7 @@ class HyphenTextState internal constructor(
             nonBlockBase
         }
         val suppressors = result.newSpans.filter {
-            it.style is MarkupStyle.InlineCode || it.style is MarkupStyle.Passthrough
+            it.style is MarkupStyle.InlineCode || (!swallowedAsSource && it.style is MarkupStyle.Passthrough)
         }
         val filteredBase = if (suppressors.isNotEmpty()) {
             SmartParseRange.suppressInlineStylesInRanges(mappedBase, suppressors)
@@ -1779,7 +1791,15 @@ class HyphenTextState internal constructor(
             mappedBase
         }
         val merged = SpanManager.consolidateSpans(SpanManager.mergeSpans(filteredBase, result.newSpans, textFieldState.text))
-        replaceSpans(SpanManager.refreshRawBlocks(merged, textFieldState.text))
+        val read = SpanManager.refreshRawBlocks(merged, textFieldState.text)
+        val rawBlocks = if (swallowedAsSource) read.filter { it.style is MarkupStyle.Passthrough } else emptyList()
+        if (rawBlocks.isEmpty()) {
+            replaceSpans(read)
+            return
+        }
+        var written = read
+        textFieldState.edit { written = writeSwallowedStylesAsSource(this, read, rawBlocks) }
+        replaceSpans(written)
     }
 
     private fun replaceSpanInternal(
@@ -2388,8 +2408,11 @@ class HyphenTextState internal constructor(
      * Reads the blocks again after this text was put together from two sections of a note
      * whose cut an edit had undone: what stood after the cut can be part of the block
      * before it now.
+     *
+     * Styled text that a raw block now covers is written as its source, as it is when the
+     * block is typed above it in one text: the file below the edit stays what it was.
      */
-    internal fun rereadBlocks() = rereadWholeText(_spans.toList(), selection.start, emptyList())
+    internal fun rereadBlocks() = rereadWholeText(_spans.toList(), selection.start, emptyList(), swallowedAsSource = true)
 
     /**
      * Puts [style] on the selection or takes it off, and says whether it did.
@@ -2673,6 +2696,7 @@ class HyphenTextState internal constructor(
                 span.start <= changedEnd && span.end >= changedStart
             }
             touched &&
+                isWrittenBare(span) &&
                 span.end <= previousText.length &&
                 MarkdownSerializer.isBareAutolinkUrl(style.url) &&
                 sliceEquals(previousText, span.start, span.end, style.url)

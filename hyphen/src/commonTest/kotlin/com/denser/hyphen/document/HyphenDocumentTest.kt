@@ -1,0 +1,466 @@
+package com.denser.hyphen.document
+
+import androidx.compose.ui.text.TextRange
+import com.denser.hyphen.model.MarkupStyle
+import com.denser.hyphen.state.HyphenTextState
+import com.denser.hyphen.state.SaveCheck
+import com.denser.hyphen.testing.Edit
+import com.denser.hyphen.testing.EditorDriver
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** A note held as sections: what is read when, what an edit touches, and how sections join and part. */
+class HyphenDocumentTest {
+
+    /** Four paragraphs, cut after every empty line with a section size of one. */
+    private val note = "# One\n\nsecond **bold** paragraph\n\n- a\n- b\n\nlast\n"
+
+    private fun document(source: String = note, size: Int = 1) = HyphenDocument(source, sectionSize = size)
+
+    private fun HyphenDocument.sectionsAsSaved(): List<String> = (0 until sectionCount).map { sectionMarkdown(it) }
+
+    private fun HyphenDocument.edit(index: Int, joinPrevious: Boolean = false, edit: (shift: Int) -> Edit): SectionCaret =
+        apply(index, joinPrevious) { state, shift -> EditorDriver(state).apply(edit(shift)) }
+
+    /** What typing [text] over [start] to [end] in a section's own text field does. */
+    private fun HyphenTextState.typeOver(start: Int, end: Int, text: String) {
+        textFieldState.edit {
+            replace(start, end, text)
+            selection = TextRange(start + text.length)
+            processInput(this)
+        }
+    }
+
+    private fun assertValid(document: HyphenDocument) {
+        assertNull(document.brokenInvariant())
+    }
+
+    // ---- reading ------------------------------------------------------------------------
+
+    @Test
+    fun aNoteIsCutAtTheEmptyLinesBetweenItsBlocks() {
+        val document = document()
+
+        assertEquals(
+            listOf("# One\n\n", "second **bold** paragraph\n\n", "- a\n- b\n\n", "last\n"),
+            document.sectionsAsSaved(),
+        )
+        assertEquals(note, document.toMarkdown())
+        assertValid(document)
+    }
+
+    @Test
+    fun aShortNoteIsOneSection() {
+        val document = HyphenDocument(note)
+        assertEquals(1, document.sectionCount)
+        assertEquals(note, document.toMarkdown())
+    }
+
+    @Test
+    fun sectionsAreAtLeastTheAskedSizeWhereTheNoteAllowsACut() {
+        val document = document(size = 10)
+        assertEquals(listOf("# One\n\nsecond **bold** paragraph\n\n", "- a\n- b\n\nlast\n"), document.sectionsAsSaved())
+    }
+
+    @Test
+    fun nothingIsReadUntilItIsAskedFor() {
+        val document = document()
+
+        assertEquals(note, document.toMarkdown())
+        assertEquals("- a\n- b\n\n", document.sectionMarkdown(2))
+        assertEquals(SaveCheck.Matches, document.checkSave())
+        assertTrue((0 until document.sectionCount).none { document.isLoaded(it) })
+
+        assertEquals("second bold paragraph\n\n", document.section(1).text)
+        assertEquals(listOf(false, true, false, false), (0 until document.sectionCount).map { document.isLoaded(it) })
+        assertEquals(document.section(1), document.section(1))
+    }
+
+    @Test
+    fun aSectionReadsAsTheSamePartOfTheWholeNoteDoes() {
+        val document = document()
+        val whole = HyphenTextState(note)
+
+        assertEquals(whole.text, document.plainText())
+        val bold = document.section(1).spans.single { it.style == MarkupStyle.Bold }
+        assertEquals("bold", document.section(1).text.substring(bold.start, bold.end))
+        assertTrue(document.section(2).spans.any { it.style == MarkupStyle.BulletList })
+    }
+
+    @Test
+    fun theFilesLineEndsAndByteOrderMarkAreKept() {
+        val source = "\uFEFF# One\r\n\r\nsecond\r\n\r\nthird\r\n"
+        val document = document(source)
+
+        assertEquals(3, document.sectionCount)
+        assertEquals("second\n\n", document.section(1).text)
+        assertEquals(source, document.toMarkdown())
+
+        document.edit(1) { Edit.Insert(6 + it, "!") }
+
+        assertEquals("\uFEFF# One\r\n\r\nsecond!\r\n\r\nthird\r\n", document.toMarkdown())
+        assertFalse(document.isLoaded(2))
+    }
+
+    // ---- editing ------------------------------------------------------------------------
+
+    @Test
+    fun anEditChangesOnlyItsSection() {
+        val document = document()
+
+        val caret = document.edit(1) { Edit.Insert(6 + it, "!") }
+
+        assertEquals(SectionCaret(1, 7), caret)
+        assertEquals("# One\n\nsecond! **bold** paragraph\n\n- a\n- b\n\nlast\n", document.toMarkdown())
+        assertEquals(listOf(false, true, false, false), (0 until document.sectionCount).map { document.isLoaded(it) })
+        assertEquals(4, document.sectionCount)
+        assertValid(document)
+    }
+
+    @Test
+    fun backspaceAtTheStartOfASectionJoinsItToTheOneBefore() {
+        val document = document()
+        val before = document.structureVersion
+
+        // The section before ends with an empty line: the first Backspace takes that line.
+        val caret = document.edit(3, joinPrevious = true) { Edit.Backspace(it) }
+
+        assertEquals("# One\n\nsecond **bold** paragraph\n\n- a\n- b\nlast\n", document.toMarkdown())
+        assertEquals(3, document.sectionCount)
+        assertEquals(SectionCaret(2, 8), caret)
+        assertEquals("- a\n- b\nlast\n", document.section(2).text)
+        assertTrue(document.structureVersion > before)
+        assertValid(document)
+    }
+
+    @Test
+    fun anEditThatTakesAwayTheEmptyLineJoinsTheTwoSections() {
+        val document = document()
+
+        // "second bold paragraph\n\n": the last character is the empty line.
+        document.edit(1) { Edit.Delete(22 + it, 23 + it) }
+
+        assertEquals("# One\n\nsecond **bold** paragraph\n- a\n- b\n\nlast\n", document.toMarkdown())
+        assertEquals(listOf("# One\n\n", "second **bold** paragraph\n- a\n- b\n\n", "last\n"), document.sectionsAsSaved())
+        assertValid(document)
+    }
+
+    @Test
+    fun aJoinedNoteSavesWhatOneLongTextSaves() {
+        val document = document()
+        val whole = EditorDriver(note)
+
+        document.edit(1) { Edit.Delete(22 + it, 23 + it) }
+        // The first section shows "One" and two line ends: five characters.
+        whole.apply(Edit.Delete(5 + 22, 5 + 23))
+
+        assertEquals(whole.state.toMarkdown(), document.toMarkdown())
+        assertEquals(whole.state.text, document.plainText())
+    }
+
+    @Test
+    fun aTypedFenceTakesTheRestOfTheNoteAndClosingItPartsTheNoteAgain() {
+        val document = document()
+
+        document.edit(1) { Edit.Insert(it, "```\n") }
+
+        assertEquals("# One\n\n```\nsecond **bold** paragraph\n\n- a\n- b\n\nlast\n", document.toMarkdown())
+        assertEquals(2, document.sectionCount)
+        // Inside the fence the text is source, markers and all.
+        assertTrue(document.section(1).text.contains("**bold**"))
+        assertValid(document)
+
+        val end = document.section(1).text.length
+        document.edit(1) { Edit.Insert(end, "```\n\nafter\n") }
+
+        assertEquals("# One\n\n```\nsecond **bold** paragraph\n\n- a\n- b\n\nlast\n```\n\nafter\n", document.toMarkdown())
+        assertEquals(3, document.sectionCount)
+        assertEquals("after\n", document.sectionMarkdown(2))
+        assertValid(document)
+    }
+
+    @Test
+    fun aSectionThatGrowsPastTwiceTheSizeIsCut() {
+        val document = document("one\n\ntwo\n", size = 6)
+        assertEquals(1, document.sectionCount)
+
+        val caret = document.edit(0) { Edit.Insert(3, " and more\n\nnew paragraph") }
+
+        assertEquals("one and more\n\nnew paragraph\n\ntwo\n", document.toMarkdown())
+        assertEquals(listOf("one and more\n\n", "new paragraph\n\n", "two\n"), document.sectionsAsSaved())
+        assertEquals(SectionCaret(1, 13), caret)
+        assertValid(document)
+    }
+
+    // ---- edits that come through a section's own text field ----------------------------------
+
+    @Test
+    fun settleLeavesASectionAloneWhoseCutsStillHold() {
+        val document = document()
+        document.section(1).typeOver(6, 6, "!")
+
+        assertEquals(1, document.settle(1))
+
+        assertEquals(4, document.sectionCount)
+        assertEquals("# One\n\nsecond! **bold** paragraph\n\n- a\n- b\n\nlast\n", document.toMarkdown())
+    }
+
+    @Test
+    fun settleJoinsASectionWhoseEmptyLineWasDeleted() {
+        val document = document()
+        document.section(1).typeOver(22, 23, "")
+
+        assertEquals(1, document.settle(1))
+
+        assertEquals("# One\n\nsecond **bold** paragraph\n- a\n- b\n\nlast\n", document.toMarkdown())
+        assertEquals(3, document.sectionCount)
+        assertValid(document)
+    }
+
+    @Test
+    fun aFenceTypedInOneFieldKeepsTheMarkersOfTheSectionsItTakesIn() {
+        val source = "Intro\n\n**bold** and [link](https://example.com)\n\n# Head\n"
+        val document = document(source)
+        assertEquals(3, document.sectionCount)
+        val whole = HyphenTextState(source)
+
+        // The first section is replaced by an opening fence and one line end.
+        document.section(0).typeOver(0, 7, "```\n")
+        whole.typeOver(0, 7, "```\n")
+        assertEquals(0, document.settle(0))
+
+        assertEquals("```\n**bold** and [link](https://example.com)\n\n# Head\n", whole.toMarkdown())
+        assertEquals(whole.toMarkdown(), document.toMarkdown())
+        assertEquals(whole.text, document.plainText())
+        assertEquals(1, document.sectionCount)
+        assertEquals(SaveCheck.Matches, document.checkSave())
+    }
+
+    @Test
+    fun settleCutsASectionThatGrewLong() {
+        val document = document("one\n\ntwo\n", size = 6)
+        document.section(0).typeOver(3, 3, " and more\n\nnew paragraph")
+
+        val at = document.settle(0)
+
+        assertEquals(listOf("one and more\n\n", "new paragraph\n\n", "two\n"), document.sectionsAsSaved())
+        assertEquals(1, at)
+    }
+
+    // ---- undo ---------------------------------------------------------------------------
+
+    @Test
+    fun undoTakesBackEditsInTheOrderTheyWereMadeWhicheverSectionTheyWereIn() {
+        val document = document()
+        assertFalse(document.canUndo)
+
+        document.edit(3) { Edit.Insert(4 + it, "!") }
+        document.edit(0) { Edit.Insert(3 + it, "?") }
+        assertEquals("# One?\n\nsecond **bold** paragraph\n\n- a\n- b\n\nlast!\n", document.toMarkdown())
+        assertTrue(document.canUndo)
+
+        assertEquals(0, document.undo()?.section)
+        assertEquals("# One\n\nsecond **bold** paragraph\n\n- a\n- b\n\nlast!\n", document.toMarkdown())
+        assertEquals(3, document.undo()?.section)
+        assertEquals(note, document.toMarkdown())
+        assertNull(document.undo())
+        assertFalse(document.canUndo)
+
+        assertTrue(document.canRedo)
+        document.redo()
+        document.redo()
+        assertEquals("# One?\n\nsecond **bold** paragraph\n\n- a\n- b\n\nlast!\n", document.toMarkdown())
+        assertNull(document.redo())
+    }
+
+    @Test
+    fun undoPartsSectionsThatAnEditJoinedAndRedoJoinsThemAgain() {
+        val document = document()
+        document.edit(1) { Edit.Delete(22 + it, 23 + it) }
+        assertEquals(3, document.sectionCount)
+        val joined = document.toMarkdown()
+
+        val caret = document.undo()
+
+        assertEquals(note, document.toMarkdown())
+        assertEquals(4, document.sectionCount)
+        assertEquals(1, caret?.section)
+        assertValid(document)
+
+        document.redo()
+
+        assertEquals(joined, document.toMarkdown())
+        assertEquals(3, document.sectionCount)
+        assertValid(document)
+    }
+
+    @Test
+    fun undoJoinsSectionsThatAnEditCut() {
+        val document = document("one\n\ntwo\n", size = 6)
+        document.edit(0) { Edit.Insert(3, " and more\n\nnew paragraph") }
+        assertEquals(3, document.sectionCount)
+
+        document.undo()
+
+        assertEquals("one\n\ntwo\n", document.toMarkdown())
+        assertEquals(1, document.sectionCount)
+
+        document.redo()
+
+        assertEquals(listOf("one and more\n\n", "new paragraph\n\n", "two\n"), document.sectionsAsSaved())
+    }
+
+    @Test
+    fun aNewEditForgetsWhatCouldBeRedone() {
+        val document = document()
+        document.edit(0) { Edit.Insert(3, "?") }
+        document.undo()
+        assertTrue(document.canRedo)
+
+        document.edit(3) { Edit.Insert(4 + it, "!") }
+
+        assertFalse(document.canRedo)
+        assertNull(document.redo())
+    }
+
+    @Test
+    fun clearHistoryForgetsEveryStep() {
+        val document = document()
+        document.edit(0) { Edit.Insert(3, "?") }
+        document.edit(3) { Edit.Insert(4 + it, "!") }
+        document.undo()
+
+        document.clearHistory()
+
+        assertFalse(document.canUndo)
+        assertFalse(document.canRedo)
+        assertNull(document.undo())
+        assertEquals("# One?\n\nsecond **bold** paragraph\n\n- a\n- b\n\nlast\n", document.toMarkdown())
+    }
+
+    @Test
+    fun aSectionsOwnUndoKeyUndoesTheLatestEditOfTheNote() {
+        val document = document()
+        document.edit(3) { Edit.Insert(4 + it, "!") }
+
+        // Undo asked of another section than the one edited.
+        document.section(0).undo()
+
+        assertEquals(note, document.toMarkdown())
+
+        document.section(1).redo()
+
+        assertEquals("# One\n\nsecond **bold** paragraph\n\n- a\n- b\n\nlast!\n", document.toMarkdown())
+    }
+
+    // ---- the whole note -----------------------------------------------------------------
+
+    @Test
+    fun findGivesEveryMatchSectionBySection() {
+        val document = document("a cat\n\nCat and cat\n\ndog\n")
+
+        assertEquals(
+            listOf(DocumentMatch(0, 2, 5), DocumentMatch(1, 8, 11)),
+            document.find("cat").toList(),
+        )
+        assertEquals(
+            listOf(DocumentMatch(0, 2, 5), DocumentMatch(1, 0, 3), DocumentMatch(1, 8, 11)),
+            document.find("cat", ignoreCase = true).toList(),
+        )
+        assertEquals(emptyList(), document.find("").toList())
+        assertEquals(emptyList(), document.find("bird").toList())
+    }
+
+    @Test
+    fun findReadsSectionsOnlyAsFarAsItIsAsked() {
+        val document = document("a cat\n\nCat and cat\n\ndog\n")
+
+        assertEquals(DocumentMatch(0, 2, 5), document.find("cat").first())
+
+        assertEquals(listOf(true, false, false), (0 until document.sectionCount).map { document.isLoaded(it) })
+    }
+
+    @Test
+    fun findLooksAtTheTextAsShownNotAtTheMarkers() {
+        val document = document()
+        assertEquals(listOf(DocumentMatch(1, 7, 11)), document.find("bold").toList())
+        assertEquals(emptyList(), document.find("**").toList())
+        assertEquals(listOf(DocumentMatch(1, 0, 11)), document.find("second bold").toList())
+    }
+
+    @Test
+    fun aPlaceInTheWholeTextIsFoundInItsSection() {
+        val document = document()
+        // Shown: "One\n\n" (5), "second bold paragraph\n\n" (23), "a\nb\n\n", "last\n".
+        assertEquals(0, document.startOf(0))
+        assertEquals(5, document.startOf(1))
+        assertEquals(28, document.startOf(2))
+
+        assertEquals(SectionCaret(0, 0), document.locate(0))
+        assertEquals(SectionCaret(0, 4), document.locate(4))
+        // A place between two sections is the start of the second.
+        assertEquals(SectionCaret(1, 0), document.locate(5))
+        assertEquals(SectionCaret(1, 22), document.locate(27))
+        assertEquals(SectionCaret(2, 0), document.locate(28))
+
+        val length = document.plainText().length
+        val last = document.sectionCount - 1
+        assertEquals(SectionCaret(last, document.section(last).text.length), document.locate(length))
+        assertEquals(SectionCaret(last, document.section(last).text.length), document.locate(length + 50))
+        assertEquals(SectionCaret(0, 0), document.locate(-3))
+        for (offset in 0..length) {
+            val place = document.locate(offset)
+            assertEquals(offset, document.startOf(place.section) + place.offset)
+        }
+    }
+
+    @Test
+    fun theCaretLeavesASectionForTheEdgeOfItsNeighbour() {
+        val document = document()
+
+        assertNull(document.caretAbove(0))
+        assertEquals(SectionCaret(0, 5), document.caretAbove(1))
+        assertEquals(SectionCaret(2, 0), document.caretBelow(1))
+        assertNull(document.caretBelow(document.sectionCount - 1))
+    }
+
+    @Test
+    fun checkSaveReportsASectionThatWouldNotReopenAsShown() {
+        val document = document()
+        assertEquals(SaveCheck.Matches, document.checkSave())
+
+        document.edit(1) { Edit.Insert(6 + it, "!") }
+
+        assertEquals(SaveCheck.Matches, document.checkSave())
+    }
+
+    @Test
+    fun aStyleSwitchedOnIsForgottenWhenTheCaretGoesToAnotherSection() {
+        val document = document()
+        val first = document.section(0)
+        document.caretMovedTo(0)
+        first.textFieldState.edit { selection = TextRange(3) }
+        first.toggleStyle(MarkupStyle.Bold)
+        assertTrue(first.hasStyle(MarkupStyle.Bold))
+
+        document.caretMovedTo(0)
+        assertTrue(first.hasStyle(MarkupStyle.Bold))
+
+        document.caretMovedTo(3)
+        assertFalse(first.hasStyle(MarkupStyle.Bold))
+    }
+
+    @Test
+    fun anEmptyNoteIsOneEmptySection() {
+        val document = document("")
+
+        assertEquals(1, document.sectionCount)
+        assertEquals("", document.toMarkdown())
+        document.edit(0) { Edit.Insert(0, "hello") }
+        assertEquals("hello", document.toMarkdown())
+        assertEquals(SectionCaret(0, 5), document.locate(99))
+    }
+}

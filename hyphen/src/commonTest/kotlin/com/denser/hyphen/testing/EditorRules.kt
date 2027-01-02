@@ -304,7 +304,13 @@ object EditorRules {
     private fun bareUrlDrifted(previous: EditorView, current: EditorView): Boolean {
         val wasBare = previous.spans.mapNotNull { span ->
             val url = (span.style as? MarkupStyle.Link)?.url ?: return@mapNotNull null
-            if (span.end <= previous.text.length && previous.text.substring(span.start, span.end) == url) url else null
+            // A link the file wrote with brackets keeps its address whatever its text says.
+            val writtenWithBrackets = span.origin?.open?.startsWith("[") == true
+            if (!writtenWithBrackets && span.end <= previous.text.length &&
+                previous.text.substring(span.start, span.end) == url
+            ) {
+                url
+            } else null
         }.toSet()
         if (wasBare.isEmpty()) return false
         return current.spans.any { span ->

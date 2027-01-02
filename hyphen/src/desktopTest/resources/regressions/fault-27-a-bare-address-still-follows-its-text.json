@@ -1,0 +1,14 @@
+{
+  "id": "fault-27-a-bare-address-still-follows-its-text",
+  "foundBy": "written with the fix for fault 27",
+  "rule": "ExpectedSave",
+  "kind": "styles",
+  "note": "The other side of fault 27: an address with nothing around it is a link because of its text, and a letter typed at its end changes the address with it. An address in angle brackets ends at its bracket: a letter typed right after it is not part of it.",
+  "userReachable": "yes",
+  "source": "see https://example.com/a and <https://example.org/b> now\n",
+  "expectedSave": "see https://example.com/aX and <https://example.org/b>Y now\n",
+  "script": [
+    "insert 25 \"X\"",
+    "insert 52 \"Y\""
+  ]
+}

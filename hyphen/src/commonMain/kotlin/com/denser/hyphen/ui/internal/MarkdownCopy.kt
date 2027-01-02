@@ -94,8 +94,11 @@ internal fun markdownForCopiedClip(
 
     val start = selection.min
     val end = selection.max
-    val normalizedClip = clip.filterNot { it == '​' || it == '‎' }.replace(' ', ' ')
-    if (normalizedClip != copiedPlainText(text, spans, start, end, bulletMarker)) return null
+    // The field copies what it shows. A space at the end of a line is shown as a
+    // non-breaking space, and a file can hold real ones: both sides are compared with
+    // every non-breaking space read as a plain one.
+    fun comparable(value: String) = value.filterNot { it == '\u200B' || it == '\u200E' }.replace('\u00A0', ' ')
+    if (comparable(clip) != comparable(copiedPlainText(text, spans, start, end, bulletMarker))) return null
 
     return MarkdownSerializer.serialize(text, spans, start, end).takeIf { it != clip }
 }
