@@ -109,6 +109,19 @@ class MarkdownTableTest {
     }
 
     @Test
+    fun aRowOfDashesWithoutAPipeMakesNoTable() {
+        // A line of dashes under a line of text makes that line a heading.
+        assertNull(MarkdownTable.parse("Title\n---"))
+        assertNull(MarkdownTable.parse("a | b\n---"))
+        assertNull(MarkdownTable.parse("a\n:-"))
+        assertNull(MarkdownTable.parse("---\n---"), "empty front matter")
+        assertFalse(MarkdownTable.looksLikeOne("Title\n---"))
+        assertFalse(MarkdownTable.looksLikeOne("Title\n:-:"))
+        assertEquals(PassthroughKind.Other, classifyPassthrough("Title\n==="))
+        assertEquals(listOf("a"), table("a\n-|").header.texts(), "one pipe is enough")
+    }
+
+    @Test
     fun aTableIsToldFromOtherSourceByItsSecondLine() {
         assertTrue(MarkdownTable.looksLikeOne("Name | Value\n--- | ---\none | 1"))
         assertTrue(MarkdownTable.looksLikeOne("| a |\n|:-:|"))

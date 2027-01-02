@@ -1,5 +1,13 @@
 package com.denser.hyphen.field
 
+import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
+import com.denser.hyphen.ui.style.HyphenStyleConfig
+import com.denser.hyphen.ui.style.TableStyle
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.BasicTextField
@@ -144,6 +152,33 @@ class FieldSession internal constructor(
 
     fun nextFrame() = test.mainClock.advanceTimeByFrame()
 
+    /** The buttons called [label] that are on screen: a table's grid has them. */
+    fun buttons(label: String): Int = test.onAllNodesWithContentDescription(label).fetchSemanticsNodes().size
+
+    /** Taps the button called [label], the first one or the one at [index]. */
+    fun tapButton(label: String, index: Int = 0) {
+        test.onAllNodesWithContentDescription(label)[index].performClick()
+        idle()
+    }
+
+    /** Clicks on the field at [x], [y], measured from its top left corner. */
+    fun clickAt(x: Float, y: Float) {
+        node.performMouseInput { click(Offset(x, y)) }
+        idle()
+    }
+
+    /** The top left corner of the button called [label], measured from the field's own. */
+    fun buttonPlace(label: String, index: Int = 0): Offset {
+        val bounds = test.onAllNodesWithContentDescription(label)[index].fetchSemanticsNode().boundsInRoot
+        return Offset(bounds.left, bounds.top)
+    }
+
+    /** Takes the focus from the field, as a tap on another field does. */
+    fun loseFocus() {
+        test.runOnUiThread { state.isFocused = false }
+        idle()
+    }
+
     /** The pixels on screen now, one ARGB value each. */
     fun pixels(): IntArray = test.onRoot().captureToImage().toPixelMap().buffer
 
@@ -162,6 +197,12 @@ enum class FieldKind { Hyphen, HyphenNoCaret, PlainTextField }
 fun <T> withField(
     source: String,
     kind: FieldKind = FieldKind.Hyphen,
+    /**
+     * Whether tables are drawn as grids, as the editor does unless told otherwise. A grid
+     * keeps the caret out of its table, so a test that puts the caret wherever a script
+     * says turns it off: that is the editor after the user has asked for a table's source.
+     */
+    tableGrids: Boolean = true,
     block: FieldSession.() -> T,
 ): T {
     var result: Result<T>? = null
@@ -169,7 +210,7 @@ fun <T> withField(
         runDesktopComposeUiTest(width = FieldSession.WIDTH, height = FieldSession.HEIGHT) {
             val state = HyphenTextState(source)
             val plain = TextFieldState(source)
-            setContent { Field(kind, state, plain) }
+            setContent { Field(kind, state, plain, tableGrids) }
             onNodeWithTag(FieldSession.TAG).requestFocus()
             waitForIdle()
             val session = FieldSession(this, state, if (kind == FieldKind.PlainTextField) plain else state.textFieldState)
@@ -184,16 +225,19 @@ fun <T> withField(
 }
 
 @Composable
-private fun Field(kind: FieldKind, state: HyphenTextState, plain: TextFieldState) {
+private fun Field(kind: FieldKind, state: HyphenTextState, plain: TextFieldState, tableGrids: Boolean) {
+    val config = remember(tableGrids) { HyphenStyleConfig(tables = TableStyle(showGrid = tableGrids)) }
     Box(Modifier.fillMaxSize()) {
         when (kind) {
             FieldKind.Hyphen -> HyphenBasicTextEditor(
                 state = state,
                 modifier = Modifier.fillMaxSize().testTag(FieldSession.TAG),
+                styleConfig = config,
             )
             FieldKind.HyphenNoCaret -> HyphenBasicTextEditor(
                 state = state,
                 modifier = Modifier.fillMaxSize().testTag(FieldSession.TAG),
+                styleConfig = config,
                 cursorBrush = SolidColor(Color.Unspecified),
             )
             FieldKind.PlainTextField -> BasicTextField(

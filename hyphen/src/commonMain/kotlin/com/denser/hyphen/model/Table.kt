@@ -49,11 +49,15 @@ class MarkdownTable internal constructor(
         /**
          * Reads [source] as a table, or returns null when it is none: it needs a header
          * row, a row of dashes under it with as many cells, and nothing in it but rows.
+         *
+         * The row of dashes needs a pipe. Without one the two lines are a heading with a
+         * line of dashes under it, which is what GitHub shows as well.
          */
         fun parse(source: String): MarkdownTable? {
             val firstEnd = source.indexOf('\n')
             if (firstEnd == -1) return null
             val secondEnd = source.indexOf('\n', firstEnd + 1).let { if (it == -1) source.length else it }
+            if (!looksLikeOne(source)) return null
             val alignments = alignmentsOf(source, firstEnd + 1, secondEnd) ?: return null
             val header = cellsOf(source, 0, firstEnd, alignments.size, exact = true) ?: return null
             val rows = ArrayList<List<TableCell>>()
@@ -81,14 +85,16 @@ class MarkdownTable internal constructor(
             if (firstEnd == -1) return false
             val secondEnd = source.indexOf('\n', firstEnd + 1).let { if (it == -1) source.length else it }
             var dashes = false
+            var pipes = false
             for (i in firstEnd + 1 until secondEnd) {
                 when (source[i]) {
                     '-' -> dashes = true
-                    '|', ':', ' ', '\t', '\r' -> {}
+                    '|' -> pipes = true
+                    ':', ' ', '\t', '\r' -> {}
                     else -> return false
                 }
             }
-            return dashes
+            return dashes && pipes
         }
 
         /** The alignments the row of dashes from [start] to [end] gives, or null when it is no such row. */
@@ -178,3 +184,13 @@ class MarkdownTable internal constructor(
         }
     }
 }
+
+/**
+ * One table in the text of an editor.
+ *
+ * @property start Where the table's source starts in the text.
+ * @property end Where it ends.
+ * @property table The table, taken apart.
+ */
+@Immutable
+data class TableRange(val start: Int, val end: Int, val table: MarkdownTable)

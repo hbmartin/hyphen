@@ -66,6 +66,9 @@ internal class SpanPainterHolder {
     var visualIndex: VisualTransform.VisualOffsetIndex? = null
     var visualIndexSpansVersion: Int = -1
     var visualIndexRawTextLen: Int = -1
+
+    /** The tables of the text, taken apart once each: for the styles and for the grids. */
+    val tables: TableGrids.Cache = TableGrids.Cache()
     private var cachedFontSizeText: AnnotatedString? = null
     private var cachedFontSizeSpans: List<AnnotatedString.Range<SpanStyle>> = emptyList()
 

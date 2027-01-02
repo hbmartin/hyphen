@@ -242,6 +242,50 @@ data class AlertStyles(
 }
 
 /**
+ * How tables are drawn.
+ *
+ * A table stays in the text as its source. With [showGrid] it is drawn as a grid over its
+ * source lines, one grid row for each line, and cannot be edited there: the caret steps
+ * over it. A button on the grid puts the caret into the table, which shows its source
+ * again for as long as the caret or the selection touches it.
+ *
+ * @property showGrid Whether a table is drawn as a grid. Without it a table is always shown as source.
+ * @property lineColor Colour of the grid lines. [Color.Unspecified] uses the colour of the editor's text.
+ * @property lineWidth Thickness of the grid lines. The rule under the header is twice as thick.
+ * @property headerStyle Applied to the text of the header row.
+ * @property cellPadding Room to the left and right of the text of a cell.
+ * @property maxColumnWidthFraction The widest a column gets, as a part of the editor's width.
+ *   Text that does not fit is cut off with an ellipsis; the source has all of it.
+ * @property controlColor Colour of the buttons on the grid. [Color.Unspecified] uses [lineColor].
+ * @property labels What the buttons on the grid are called, for screen readers.
+ */
+@Immutable
+data class TableStyle(
+    val showGrid: Boolean = true,
+    val lineColor: Color = Color.Unspecified,
+    val lineWidth: Dp = 1.dp,
+    val headerStyle: SpanStyle = SpanStyle(fontWeight = FontWeight.Bold),
+    val cellPadding: Dp = 6.dp,
+    val maxColumnWidthFraction: Float = 0.6f,
+    val controlColor: Color = Color.Unspecified,
+    val labels: TableLabels = TableLabels(),
+)
+
+/**
+ * The names of the buttons on a table's grid. They are read out, not drawn.
+ *
+ * @property showSource The button that puts the caret into the table, which shows its source.
+ * @property previousColumns The button that pages a wide table back towards its first column.
+ * @property nextColumns The button that pages a wide table on towards its last column.
+ */
+@Immutable
+data class TableLabels(
+    val showSource: String = "Edit table source",
+    val previousColumns: String = "Previous columns",
+    val nextColumns: String = "Next columns",
+)
+
+/**
  * How footnotes are drawn. A footnote stays in the text as it is written: `[^1]`.
  *
  * @property reference Applied to a reference `[^1]` that has a definition: raised and small.
@@ -385,6 +429,7 @@ data class HyphenThemeColors(
  * @property blockquote Blockquote text, bar, and optional background highlight.
  * @property alerts What a GitHub alert adds to a blockquote: its label and icon.
  * @property footnotes Footnote references and the labels of their definitions.
+ * @property tables The grid a table is drawn as.
  * @property lists Bullet/ordered list and checkbox label styling.
  * @property divider Horizontal rule styling.
  * @property link Applied to [com.denser.hyphen.model.MarkupStyle.Link] spans.
@@ -404,6 +449,7 @@ data class HyphenStyleConfig(
     val indentSpaces: Int = 2,
     val alerts: AlertStyles = AlertStyles(),
     val footnotes: FootnoteStyle = FootnoteStyle(),
+    val tables: TableStyle = TableStyle(),
 ) {
     companion object {
         /** Default language list shown in [com.denser.hyphen.ui.code.CodeLanguagePicker]. */
@@ -492,8 +538,9 @@ class HyphenStyleConfigBuilder internal constructor(base: HyphenStyleConfig) {
     var indentSpaces: Int = base.indentSpaces
     var alerts: AlertStyles = base.alerts
     var footnotes: FootnoteStyle = base.footnotes
+    var tables: TableStyle = base.tables
 
     internal fun build() = HyphenStyleConfig(
-        inline, headings, code, blockquote, lists, divider, link, mentions, indentSpaces, alerts, footnotes,
+        inline, headings, code, blockquote, lists, divider, link, mentions, indentSpaces, alerts, footnotes, tables,
     )
 }

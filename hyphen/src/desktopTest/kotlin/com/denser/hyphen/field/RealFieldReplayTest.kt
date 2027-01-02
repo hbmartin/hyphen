@@ -132,7 +132,7 @@ class RealFieldReplayTest {
             return if (fieldOpens) Replay("driver-threw-only", -1, t.toString()) else Replay("same", -1, "")
         }
         return try {
-            withField(case.source) {
+            withField(case.source, tableGrids = false) {
                 for ((index, edit) in case.script.withIndex()) {
                     val driverError = runCatching { driver.apply(edit) }.exceptionOrNull()
                     val placed = try {

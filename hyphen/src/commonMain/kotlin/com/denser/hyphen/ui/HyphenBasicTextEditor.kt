@@ -12,6 +12,8 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -194,9 +196,11 @@ fun HyphenBasicTextEditor(
                 initialSingleLine = isSingleLine,
             )
         }
+        val focusRequester = remember { FocusRequester() }
         SideEffect {
             outputTransformation.styleConfig = styleConfig
             outputTransformation.isSingleLine = isSingleLine
+            state.tablesAreGrids = styleConfig.tables.showGrid && !isSingleLine
         }
 
         val wrappedDecorator = TextFieldDecorator { innerTextField ->
@@ -216,6 +220,8 @@ fun HyphenBasicTextEditor(
                     triggerPopup = triggerPopup,
                     showDefaultSuggestionsPopup = showDefaultSuggestionsPopup,
                     textStyle = effectiveTextStyle,
+                    styleConfig = styleConfig,
+                    requestFocus = { focusRequester.requestFocus() },
                     modifier = Modifier
                         .clipToBounds()
                         .drawSpanPainters(painterHolder, { textLayoutResult }, scrollState, horizontalPadding, isSingleLine)
@@ -237,6 +243,7 @@ fun HyphenBasicTextEditor(
         BasicTextField(
             state = state.textFieldState,
             modifier = modifier
+                .focusRequester(focusRequester)
                 .onPreviewKeyEvent { event ->
                     isPrimaryModifierPressed = enabled && (event.isCtrlPressed || event.isMetaPressed)
                     handleHardwareKeyEvent(

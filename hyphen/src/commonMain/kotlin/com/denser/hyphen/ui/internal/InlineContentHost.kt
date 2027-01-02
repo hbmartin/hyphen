@@ -45,6 +45,7 @@ import com.denser.hyphen.ui.interaction.createSpanScope
 import com.denser.hyphen.ui.link.LinkDropdown
 import com.denser.hyphen.ui.style.CheckboxStyle
 import com.denser.hyphen.ui.style.CodeStyles
+import com.denser.hyphen.ui.style.HyphenStyleConfig
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -66,6 +67,8 @@ internal fun InlineContentHost(
     showDefaultSuggestionsPopup: Boolean,
     textStyle: TextStyle,
     modifier: Modifier = Modifier,
+    styleConfig: HyphenStyleConfig = HyphenStyleConfig(code = codeStyle),
+    requestFocus: () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
@@ -357,6 +360,20 @@ internal fun InlineContentHost(
         )
     }
 
+    val showTableGrids = styleConfig.tables.showGrid && !isSingleLine
+    val tablePages = remember(state) { mutableStateMapOf<Int, Int>() }
+    val revealedTables by remember(state, showTableGrids) {
+        derivedStateOf {
+            if (!showTableGrids) emptySet() else computeRevealState(
+                state = state,
+                showLanguagePicker = false,
+                isSingleLine = false,
+                includeHorizontalRules = false,
+                includeTables = true,
+            ).revealedTables
+        }
+    }
+
     SubcomposeLayout(
         modifier = modifier
             .onGloballyPositioned { hostCoordinates = it }
@@ -441,6 +458,27 @@ internal fun InlineContentHost(
                 readOnly = readOnly,
                 isLineVisible = ::isLineVisible,
                 onCopyText = onCopyText,
+            )
+        } else emptyList()
+
+        val tableSlots = if (showTableGrids && layoutResult != null && visualIndex != null) {
+            subcomposeTableGrids(
+                state = state,
+                layoutResult = layoutResult,
+                visualIndex = visualIndex,
+                tables = painterHolder.tables,
+                config = styleConfig,
+                textStyle = textStyle,
+                revealed = revealedTables,
+                pages = tablePages,
+                scrollY = measureScrollY,
+                viewportHeight = vpHeight,
+                cullVertically = cullVertically,
+                enabled = enabled,
+                onShowSource = { tableStart ->
+                    requestFocus()
+                    state.moveCaretTo(tableStart)
+                },
             )
         } else emptyList()
 
@@ -570,6 +608,9 @@ internal fun InlineContentHost(
                 }
 
                 for (slot in codeChromeSlots) {
+                    slot.placeable.place(slot.x - scrollX, slot.y - scrollY)
+                }
+                for (slot in tableSlots) {
                     slot.placeable.place(slot.x - scrollX, slot.y - scrollY)
                 }
 

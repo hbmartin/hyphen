@@ -191,6 +191,11 @@ internal fun processMarkdownInput(
     val previousText = state.textFieldState.text
     val newText = buffer.asCharSequence()
 
+    // A move of the caret, not an edit: it does not go into a table drawn as a grid.
+    if (state.tablesAreGrids && buffer.changes.changeCount == 0) {
+        TableGrids.stepOver(newText, state.spans, state.selection, buffer.selection)?.let { buffer.selection = it }
+    }
+
     val cursorBefore = state.selection.start
     
     // Check if a single character was deleted (Backspace)

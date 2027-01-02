@@ -24,8 +24,12 @@ import com.denser.hyphen.markdown.RawRegions
 import com.denser.hyphen.markdown.References
 import com.denser.hyphen.model.AlertRange
 import com.denser.hyphen.model.FootnoteRange
+import com.denser.hyphen.model.MarkdownTable
 import com.denser.hyphen.model.NoteReferences
 import com.denser.hyphen.model.ReferenceLinkRange
+import com.denser.hyphen.model.TableRange
+import com.denser.hyphen.ui.interaction.PassthroughKind
+import com.denser.hyphen.ui.interaction.classifyPassthrough
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.model.SpanInputDevice
@@ -137,6 +141,22 @@ class HyphenTextState internal constructor(
      * time it is read, and reading it in a composable recomposes when either changes.
      */
     val alerts: List<AlertRange> get() = Alerts.find(textFieldState.text, _spans)
+
+    /**
+     * The tables in [text], in order. A table stays in [text] as its source and in [spans]
+     * as a [MarkupStyle.Passthrough]; this reads each one as a [MarkdownTable] when asked.
+     */
+    val tables: List<TableRange>
+        get() {
+            var found: ArrayList<TableRange>? = null
+            for (span in _spans) {
+                val raw = (span.style as? MarkupStyle.Passthrough)?.rawMarkdown ?: continue
+                if (classifyPassthrough(raw) != PassthroughKind.Table) continue
+                val table = MarkdownTable.parse(raw) ?: continue
+                (found ?: ArrayList<TableRange>().also { found = it }).add(TableRange(span.start, span.end, table))
+            }
+            return found?.apply { sortBy { it.start } } ?: emptyList()
+        }
 
     /**
      * The link definitions and footnotes of the rest of the note, when this editor holds
@@ -455,7 +475,18 @@ class HyphenTextState internal constructor(
         get() = selectionManager.isFocused
         set(value) {
             selectionManager.isFocused = value
+            hasFocus = value
         }
+
+    /** [isFocused] as state that what is drawn can follow. */
+    internal var hasFocus: Boolean by mutableStateOf(false)
+        private set
+
+    /**
+     * Whether the editor showing this state draws tables as grids. Set by the editor. While
+     * it is true the caret steps over a table: see [com.denser.hyphen.ui.style.TableStyle].
+     */
+    internal var tablesAreGrids: Boolean = false
 
     /**
      * Which top-level blocks of the loaded file are untouched, so that saving writes them

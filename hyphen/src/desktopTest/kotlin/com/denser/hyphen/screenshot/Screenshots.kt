@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.DesktopComposeUiTest
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.FontHinting
@@ -249,6 +250,8 @@ object Screenshots {
         height: Int,
         textScale: Float = 1f,
         rightToLeft: Boolean = false,
+        /** Done to the editor once it is drawn and before the picture is taken: a tap, a caret. */
+        prepare: DesktopComposeUiTest.(HyphenTextState) -> Unit = {},
     ): GreyImage {
         var result: GreyImage? = null
         runDesktopComposeUiTest(width = width, height = height) {
@@ -273,6 +276,8 @@ object Screenshots {
                     }
                 }
             }
+            waitForIdle()
+            prepare(state)
             waitForIdle()
             val map = onRoot().captureToImage().toPixelMap()
             result = GreyImage(map.width, map.height, IntArray(map.width * map.height) { GreyImage.grey(map.buffer[it]) })

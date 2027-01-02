@@ -1,5 +1,8 @@
 package com.denser.hyphen.screenshot
 
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithContentDescription
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import java.io.File
 import kotlin.test.Test
@@ -24,6 +27,7 @@ import kotlin.test.fail
  * ./gradlew :hyphen:desktopTest --tests '*ScreenshotTest*' -Pratchet.update=true
  * ```
  */
+@OptIn(ExperimentalTestApi::class)
 class ScreenshotTest {
 
     /**
@@ -263,6 +267,35 @@ class ScreenshotTest {
         largeHeight = 1000,
     )
 
+    @Test
+    fun tables() = pictures(
+        name = "tables",
+        markdown = TABLES,
+        height = 450,
+        rightToLeft = "טבלה:\n\n| שם | ערך | הערה |\n| :--- | :---: | ---: |\n| אחד | 1 | **מודגש** |\n| שתיים | 2 | `קוד` |\n\nסוף.\n",
+        rightToLeftHeight = 170,
+        largeHeight = 1000,
+    )
+
+    /** The caret in a table shows its source; a tap on the arrow pages a wide table on. */
+    @Test
+    fun tablesShownAsSourceAndPagedOn() {
+        assumeTrue(Screenshots.available, "The pinned fonts were not fetched")
+        val problems = ArrayList<String>()
+        val source = Screenshots.draw(TABLES, WIDTH, 500) { state ->
+            runOnUiThread {
+                state.isFocused = true
+                state.moveCaretTo(state.tables.first().start)
+            }
+        }
+        Screenshots.verify("tables-source", source)?.let(problems::add)
+        val paged = Screenshots.draw(TABLES, WIDTH, 450) {
+            onNodeWithContentDescription("Next columns").performClick()
+        }
+        Screenshots.verify("tables-paged", paged)?.let(problems::add)
+        if (problems.isNotEmpty()) fail(problems.joinToString("\n\n"))
+    }
+
     // ---- the comparison itself --------------------------------------------------------
 
     private fun image(width: Int, height: Int, value: (Int, Int) -> Int) =
@@ -343,5 +376,27 @@ class ScreenshotTest {
     private companion object {
         /** A narrow page: lines wrap as they do on a small e-ink screen held upright. */
         const val WIDTH = 360
+
+        /** An aligned table, one without outer pipes, and one too wide for the page. */
+        val TABLES = """
+            Text before.
+
+            | Left | Centre | Right |
+            | :--- | :----: | ----: |
+            | a | b | c |
+            | longer text | **bold** and `code` | 12.50 |
+
+            Name | Value
+            --- | ---
+            one | 1
+            two | a \| b
+
+            | Year | Jan | Feb | Mar | Apr | May | Jun |
+            | --- | --- | --- | --- | --- | --- | --- |
+            | 2025 | 1,000 | 2,000 | 3,000 | 4,000 | 5,000 | 6,000 |
+            | 2026 | 1,100 | 2,100 | 3,100 | 4,100 | 5,100 | 6,100 |
+
+            Text after.
+        """.trimIndent() + "\n"
     }
 }

@@ -88,6 +88,7 @@ internal class HyphenOutputTransformation(
             showLanguagePicker = styleConfig.code.showLanguagePicker,
             isSingleLine = isSingleLine,
             includeHorizontalRules = true,
+            includeTables = styleConfig.tables.showGrid,
         )
     }
 
@@ -268,6 +269,16 @@ internal class HyphenOutputTransformation(
                         if (!revealed) {
                             dividerPainters += ThematicBreakSpanPainter(TextRange(visualStart, visualEnd), cfg.divider)
                         }
+                    }
+                    // A grid is drawn over the source lines of a table. They keep their place
+                    // unseen, in the font of the text, so that a row is as tall as a line of it.
+                    PassthroughKind.Table -> if (!singleLine && cfg.tables.showGrid &&
+                        (span.start to span.end) !in reveals.revealedTables &&
+                        painterHolder.tables.tableOf(style.rawMarkdown) != null
+                    ) {
+                        addStyle(SpanStyle(color = Color.Transparent), visualStart, visualEnd)
+                    } else {
+                        addStyle(cfg.code.blockStyle, visualStart, visualEnd)
                     }
                     // The marker of an alert, a reference link and a footnote are styled below.
                     else -> if (drawnPieces?.contains(span.start) != true) {
