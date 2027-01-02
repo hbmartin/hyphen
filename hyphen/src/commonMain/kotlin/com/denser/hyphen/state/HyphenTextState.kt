@@ -41,6 +41,9 @@ import com.denser.hyphen.model.TriggerState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 /**
@@ -3637,3 +3640,28 @@ fun rememberHyphenTextState(
  */
 val HyphenTextState.markdownFlow: Flow<String>
     get() = snapshotFlow { this.toMarkdown() }
+
+/**
+ * Emits once for each change of the text or of its styles, and nothing when only the caret
+ * moves. Nothing is serialized for it, so it costs next to nothing at each key.
+ *
+ * It is the signal to save by: wait for the writing to pause, then call [HyphenTextState.toMarkdown]
+ * once.
+ *
+ * ```kotlin
+ * state.editsFlow.collectLatest {
+ *     delay(2_000)     // started again by each further edit
+ *     save(state)
+ * }
+ * ```
+ *
+ * [markdownFlow], by contrast, writes the whole note out at every key.
+ */
+val HyphenTextState.editsFlow: Flow<Unit>
+    get() = snapshotFlow { EditMark(textFieldState.text, spansVersion) }
+        .distinctUntilChanged { old, new -> old.styles == new.styles && old.text.contentEquals(new.text) }
+        .drop(1)
+        .map { }
+
+/** What [editsFlow] compares: the characters, whatever the selection is, and the styles' version. */
+private class EditMark(val text: CharSequence, val styles: Int)
