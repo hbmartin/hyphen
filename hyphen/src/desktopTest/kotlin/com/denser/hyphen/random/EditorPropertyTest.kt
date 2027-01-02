@@ -49,8 +49,9 @@ class EditorPropertyTest {
 
     /**
      * Counts how generated cases break each rule, without failing: the numbers a gate
-     * comment quotes, and the way to see which fault classes are left. One minimized
-     * example of each class is written to `build/reports/hyphen/survey-failures/`.
+     * comment quotes, and the way to see which fault classes are left. Each class is also
+     * counted by the kind of edit that broke the rule, and one minimized example of each
+     * of the most common of those is written to `build/reports/hyphen/survey-failures/`.
      */
     @Test
     fun surveyOfAllRules() {
@@ -60,6 +61,7 @@ class EditorPropertyTest {
         val deadline = System.nanoTime() + surveySeconds * 1_000_000_000L
         val allRules = Rule.entries.toSet()
         val counts = sortedMapOf<String, Int>()
+        val editCounts = sortedMapOf<String, Int>()
         val examples = mutableMapOf<String, Pair<EditorCase, com.denser.hyphen.testing.Violation>>()
         var total = 0
         var clean = 0
@@ -73,10 +75,14 @@ class EditorPropertyTest {
             }
             val label = "rule ${violation.rule.number} ${CorpusRunner.kindOf(violation)}" + if (violation.step < 0) " (on open)" else ""
             counts.merge(label, 1, Int::plus)
-            examples.putIfAbsent(label, case to violation)
+            val byEdit = "$label, after ${editKind(violation.edit)}"
+            editCounts.merge(byEdit, 1, Int::plus)
+            examples.putIfAbsent(byEdit, case to violation)
         }
+        val shown = editCounts.entries.sortedByDescending { it.value }.take(SURVEY_EXAMPLES).map { it.key }
         if (System.getProperty("hyphen.survey.minimize") != "false") {
-            examples.values.forEach { (case, violation) ->
+            shown.forEach { key ->
+                val (case, violation) = examples.getValue(key)
                 RandomChecks.saveFailure("survey-failures", "property survey, seed $surveySeed", RandomChecks.minimize(case, violation, allRules), violation)
             }
         }
@@ -86,9 +92,20 @@ class EditorPropertyTest {
                 append("Property survey, seed $surveySeed, $surveySeconds s: $total cases, $clean broke no rule (${percent(clean, total)}).\n")
                 append("First rule broken, by class:\n")
                 counts.entries.sortedByDescending { it.value }.forEach { append("  ${it.value.toString().padStart(6)}  ${percent(it.value, total).padStart(6)}  ${it.key}\n") }
+                append("By the edit that broke the rule:\n")
+                editCounts.entries.sortedByDescending { it.value }.take(40).forEach { append("  ${it.value.toString().padStart(6)}  ${percent(it.value, total).padStart(6)}  ${it.key}\n") }
             },
         )
     }
+
+    /** `ToggleStyle Bold`, `Insert`, `Enter`: what kind of edit it was, without its place. */
+    private fun editKind(edit: com.denser.hyphen.testing.Edit?): String = when (edit) {
+        null -> "opening"
+        is com.denser.hyphen.testing.Edit.ToggleStyle -> "ToggleStyle ${edit.style}"
+        else -> edit::class.simpleName ?: "edit"
+    }
+
+    private val SURVEY_EXAMPLES = System.getProperty("hyphen.survey.examples")?.toIntOrNull() ?: 12
 
     private fun percent(part: Int, whole: Int): String = if (whole == 0) "-" else "%.1f%%".format(part * 100.0 / whole)
 }

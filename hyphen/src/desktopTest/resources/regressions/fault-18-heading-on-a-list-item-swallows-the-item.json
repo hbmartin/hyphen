@@ -1,0 +1,13 @@
+{
+  "id": "fault-18-heading-on-a-list-item-swallows-the-item",
+  "foundBy": "property survey, seed 20260101, reduced by hand",
+  "rule": "MatchesFreshLoad",
+  "kind": "text",
+  "note": "A heading toggled on a list item was written before the item's marker.",
+  "userReachable": "yes",
+  "source": "- item",
+  "expectedSave": "- ## item",
+  "script": [
+    "style 2 4 H2"
+  ]
+}

@@ -23,6 +23,54 @@ internal object VisualTransform {
         text: CharSequence,
         spans: List<MarkupStyleRange>,
         bulletMarker: Char? = null,
+    ): List<VisualEdit> = withLineEndSpaces(text, buildSpanEdits(text, spans, bulletMarker))
+
+    /**
+     * Shows a space at the end of a line as a non-breaking space, so that it takes up room
+     * and the line wraps with it. Only what is drawn changes: the text keeps the space, and
+     * a space that another edit already replaces is left to that edit.
+     */
+    private fun withLineEndSpaces(text: CharSequence, edits: List<VisualEdit>): List<VisualEdit> {
+        var merged: ArrayList<VisualEdit>? = null
+        var next = 0
+        var lineEnd = indexOfNewline(text, 0)
+        while (true) {
+            val end = if (lineEnd == -1) text.length else lineEnd
+            val at = end - 1
+            if (at >= 0 && text[at] == ' ') {
+                while (next < edits.size && edits[next].end <= at) {
+                    merged?.add(edits[next])
+                    next++
+                }
+                val covered = next < edits.size && edits[next].start <= at
+                if (!covered) {
+                    val list = merged ?: ArrayList<VisualEdit>(edits.size + 4).also { list ->
+                        for (i in 0 until next) list.add(edits[i])
+                        merged = list
+                    }
+                    list.add(VisualEdit(at, at + 1, "\u00A0"))
+                }
+            }
+            if (lineEnd == -1) break
+            lineEnd = indexOfNewline(text, lineEnd + 1)
+        }
+        val list = merged ?: return edits
+        while (next < edits.size) {
+            list.add(edits[next])
+            next++
+        }
+        return list
+    }
+
+    private fun indexOfNewline(text: CharSequence, from: Int): Int {
+        for (i in from until text.length) if (text[i] == '\n') return i
+        return -1
+    }
+
+    private fun buildSpanEdits(
+        text: CharSequence,
+        spans: List<MarkupStyleRange>,
+        bulletMarker: Char?,
     ): List<VisualEdit> {
         if (spans.isEmpty()) return emptyList()
         var edits: MutableList<VisualEdit>? = null
@@ -48,7 +96,7 @@ internal object VisualTransform {
                     addEdit(VisualEdit(span.start, span.start + 6, "  "))
                 is MarkupStyle.Blockquote -> {
                     val next = text.getOrNull(span.start + 1)
-                    val prefixLen = if (next == ' ' || next == '\u00A0') 2 else 1
+                    val prefixLen = if (next == ' ') 2 else 1
                     addEdit(VisualEdit(span.start, span.start + prefixLen, "\u200B"))
                 }
                 is MarkupStyle.Mention -> {

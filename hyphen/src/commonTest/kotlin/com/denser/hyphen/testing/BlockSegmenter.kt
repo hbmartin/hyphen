@@ -10,12 +10,16 @@ import org.intellij.markdown.parser.MarkdownParser
  * A block is a run of top-level nodes with no blank line between them, so a whole list,
  * quote, table or fence is one block, and so is a heading with the paragraph directly
  * under it. The stock GFM parser does the splitting, not Hyphen's own flavour, so a fault
- * in Hyphen's parser rules cannot hide itself here.
+ * in Hyphen's parser rules cannot hide itself here. Lines may end in any of the three ways
+ * a file can end them.
  */
 object BlockSegmenter {
 
     /** Blocks as `[start, end)` offsets into [markdown], in order, not touching. */
-    fun blocks(markdown: String): List<IntRange> {
+    fun blocks(source: String): List<IntRange> {
+        // A byte order mark is no part of the first line.
+        val mark = if (source.startsWith('\uFEFF')) 1 else 0
+        val markdown = withPlainLineEnds(source.substring(mark))
         val nodes = try {
             MarkdownParser(GFMFlavourDescriptor())
                 .buildMarkdownTreeFromString(markdown)
@@ -25,7 +29,7 @@ object BlockSegmenter {
         } catch (t: Throwable) {
             // The splitter is a measuring tool. If it cannot read the text, the whole
             // text is one block and the per-block rule has nothing to say.
-            return if (markdown.isEmpty()) emptyList() else listOf(0 until markdown.length)
+            return if (source.isEmpty()) emptyList() else listOf(0 until source.length)
         }
 
         val merged = mutableListOf<IntArray>()
@@ -37,7 +41,22 @@ object BlockSegmenter {
                 merged.add(intArrayOf(node.startOffset, node.endOffset))
             }
         }
-        return merged.map { it[0] until it[1] }
+        return merged.map { (it[0] + mark) until (it[1] + mark) }
+    }
+
+    /**
+     * [source] with every line end as the parser knows it, and every character where it
+     * was: the stock parser ends a line only at a line feed, so a carriage return alone
+     * becomes one, and the carriage return of a pair becomes a space at the end of its line.
+     */
+    private fun withPlainLineEnds(source: String): String {
+        if ('\r' !in source) return source
+        val out = StringBuilder(source)
+        for (i in source.indices) {
+            if (source[i] != '\r') continue
+            out[i] = if (i + 1 < source.length && source[i + 1] == '\n') ' ' else '\n'
+        }
+        return out.toString()
     }
 
     private fun hasBlankLine(text: String, from: Int, to: Int): Boolean {

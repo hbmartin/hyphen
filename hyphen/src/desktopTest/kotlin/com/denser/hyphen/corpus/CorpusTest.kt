@@ -67,7 +67,7 @@ class CorpusTest {
             report.append("  ${case.text.length / 1024} KB in $ms ms${if (opened.isFailure) " (threw)" else ""}: ${case.id}\n")
         }
         CorpusRunner.report(if (everything) "tier-f-all.txt" else "tier-f.txt", report.toString())
-        if (!everything) Ratchet("tier-f").verify(findings, cases.map { it.id }.toSet())
+        if (!everything) Ratchet("tier-f").verify(findings, cases.map { it.id }.toSet(), complete = false)
     }
 
     /** The ten largest, then the rest in the order of a hash of their names, up to [size]. */
@@ -111,6 +111,7 @@ class CorpusTest {
         val findings = mutableListOf<Finding>()
         val ran = mutableSetOf<String>()
         val report = StringBuilder()
+        val differences = StringBuilder()
         for (mode in SaveMode.entries) {
             val summaries = mutableListOf<SuiteSummary>()
             for (suite in suites) {
@@ -118,12 +119,12 @@ class CorpusTest {
                 ran += cases.map { it.id }
                 if (byGroup) {
                     cases.groupBy { it.group }.toSortedMap().forEach { (group, groupCases) ->
-                        val (groupFindings, summary) = CorpusRunner.openSave("$suite/$group", groupCases, mode)
+                        val (groupFindings, summary) = CorpusRunner.openSave("$suite/$group", groupCases, mode, differences)
                         findings += groupFindings
                         summaries += summary
                     }
                 } else {
-                    val (suiteFindings, summary) = CorpusRunner.openSave(suite, cases, mode)
+                    val (suiteFindings, summary) = CorpusRunner.openSave(suite, cases, mode, differences)
                     findings += suiteFindings
                     summaries += summary
                 }
@@ -140,6 +141,8 @@ class CorpusTest {
             }
         }
         CorpusRunner.report("$name.txt", report.toString())
+        // Every case that saves differently, with its source and what was saved.
+        CorpusRunner.reportQuietly("$name-differences.txt", differences.toString())
         Ratchet(name).verify(findings, ran)
     }
 

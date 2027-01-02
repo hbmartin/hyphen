@@ -1,0 +1,13 @@
+{
+  "id": "fault-14-deleted-fence-end-drops-styles-below",
+  "foundBy": "property survey, rule 6 changed-after-block, looked into by hand",
+  "rule": "EditStaysInBlock",
+  "kind": "changed-after-block",
+  "userReachable": "yes",
+  "source": "```\ncode\n```\n\n__bold__ and [link](http://x.example)\n",
+  "expectedSave": "```\ncode\n```\n\n__bold__ and [link](http://x.example)\n",
+  "script": [
+    "delete 9 12",
+    "insert 9 \"```\""
+  ]
+}

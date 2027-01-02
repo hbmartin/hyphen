@@ -1,0 +1,13 @@
+{
+  "id": "fault-21-list-toggle-on-a-numbered-heading-eats-the-number",
+  "foundBy": "property survey, seed 20260101, reduced by hand",
+  "rule": "MatchesFreshLoad",
+  "kind": "text",
+  "note": "The list toggle took the heading's own \"1. \" for a list marker and replaced it.",
+  "userReachable": "yes",
+  "source": "## 1. Introduction\n",
+  "expectedSave": "- ## 1. Introduction\n",
+  "script": [
+    "style 3 3 BulletList"
+  ]
+}

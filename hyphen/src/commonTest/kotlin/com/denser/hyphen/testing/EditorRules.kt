@@ -1,5 +1,6 @@
 package com.denser.hyphen.testing
 
+import com.denser.hyphen.markdown.MarkdownSerializer
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.state.HyphenTextState
@@ -26,7 +27,7 @@ enum class SaveMode { Normal, Forced }
 
 fun exportFor(state: HyphenTextState, mode: SaveMode): String = when (mode) {
     SaveMode.Normal -> state.toMarkdown()
-    SaveMode.Forced -> state.toMarkdown()
+    SaveMode.Forced -> state.toMarkdownRewritingEveryBlock()
 }
 
 /**
@@ -82,18 +83,23 @@ object EditorRules {
 
     /** Rules 1 to 3 on one file, without stopping at the first that breaks. */
     fun checkOpenSave(source: String, mode: SaveMode = SaveMode.Normal): OpenSaveResult {
+        // The editor keeps a parser failure instead of throwing it, so that a file always
+        // opens. For rule 1 a kept failure is a throw all the same.
         val state = try {
             HyphenTextState(source)
         } catch (t: Throwable) {
             return OpenSaveResult(source, t, "open", null, null)
         }
+        state.parseFailure?.let { return OpenSaveResult(source, it, "open", null, null) }
         val saved = try {
             exportFor(state, mode)
         } catch (t: Throwable) {
             return OpenSaveResult(source, t, "save", null, null)
         }
         val resaved = try {
-            exportFor(HyphenTextState(saved), mode)
+            val reopened = HyphenTextState(saved)
+            reopened.parseFailure?.let { return OpenSaveResult(source, it, "reopen", saved, null) }
+            exportFor(reopened, mode)
         } catch (t: Throwable) {
             return OpenSaveResult(source, t, "reopen", saved, null)
         }
@@ -122,6 +128,7 @@ object EditorRules {
         } catch (t: Throwable) {
             return crash(-1, null, "open", t)
         }
+        driver.state.parseFailure?.let { failure -> crash(-1, null, "open", failure)?.let { return it } }
         var view = try {
             capture(driver.state, mode)
         } catch (t: Throwable) {
@@ -135,7 +142,7 @@ object EditorRules {
         for ((step, edit) in script.withIndex()) {
             val before = view
             val anchor = try {
-                if (Rule.EditStaysInBlock in rules) exportAnchor(driver, edit, before.export) else null
+                if (Rule.EditStaysInBlock in rules) exportAnchor(driver, edit, mode) else null
             } catch (t: Throwable) {
                 return crash(step, edit, "partial-save", t)
             }
@@ -145,6 +152,7 @@ object EditorRules {
             } catch (t: Throwable) {
                 return crash(step, edit, "edit", t)
             }
+            driver.state.parseFailure?.let { failure -> crash(step, edit, "edit", failure)?.let { return it } }
             view = try {
                 capture(driver.state, mode)
             } catch (t: Throwable) {
@@ -194,7 +202,7 @@ object EditorRules {
     }
 
     fun capture(state: HyphenTextState, mode: SaveMode): EditorView =
-        EditorView(state.text, normalized(state.spans), exportFor(state, mode))
+        EditorView(state.text, normalized(state.spans, state.textFieldState.text), exportFor(state, mode))
 
     private fun checkState(
         state: HyphenTextState,
@@ -212,7 +220,9 @@ object EditorRules {
         val needsFresh = Rule.SaveReopenSaveStable in rules || Rule.MatchesFreshLoad in rules
         if (!needsFresh) return null
         val fresh = try {
-            capture(HyphenTextState(view.export), mode)
+            val reopened = HyphenTextState(view.export)
+            reopened.parseFailure?.let { throw it }
+            capture(reopened, mode)
         } catch (t: Throwable) {
             return if (Rule.NoThrow in rules) {
                 Violation(Rule.NoThrow, step, edit, "reopen", "${t::class.simpleName}: ${t.message}", t)
@@ -250,7 +260,7 @@ object EditorRules {
                 return "raw block ${span.start}..${span.end} runs past the text (${screen.length})"
             }
             val covered = screen.substring(span.start, span.end)
-            if (withoutNbsp(covered) != withoutNbsp(raw)) {
+            if (covered != raw) {
                 return "on screen: ${EditScript.quote(covered)}\nwill save: ${EditScript.quote(raw)}"
             }
         }
@@ -276,21 +286,13 @@ object EditorRules {
     }
 
     /**
-     * Where the edit sits in the saved text. Saving a prefix or a suffix of the screen
-     * text gives an offset on each side; neither is exact inside a styled run, so the
-     * widest range they give is used.
+     * Where the edit sits in the saved text. The editor tells which piece of the saved
+     * text holds each end of the edit; which block of the file that is, and so what may
+     * change, is then worked out from the saved text alone by [BlockSegmenter].
      */
-    private fun exportAnchor(driver: EditorDriver, edit: Edit, export: String): IntRange? {
+    private fun exportAnchor(driver: EditorDriver, edit: Edit, mode: SaveMode): IntRange? {
         val target = driver.targetRange(edit) ?: return null
-        val state = driver.state
-        val length = driver.length
-        val offsets = listOf(
-            state.toMarkdown(0, target.first).length,
-            export.length - state.toMarkdown(target.first, length).length,
-            state.toMarkdown(0, target.last).length,
-            export.length - state.toMarkdown(target.last, length).length,
-        ).map { it.coerceIn(0, export.length) }
-        return offsets.min()..offsets.max()
+        return driver.state.savedRangeOf(target.first, target.last, rewriteAll = mode == SaveMode.Forced)
     }
 
     private fun savesUndoPointFirst(edit: Edit): Boolean = when (edit) {
@@ -311,10 +313,28 @@ object EditorRules {
         }
     }
 
-    private fun normalized(spans: List<MarkupStyleRange>): List<MarkupStyleRange> =
-        spans.sortedWith(compareBy<MarkupStyleRange>({ it.start }, { it.end }, { it.style.toString() }))
+    /**
+     * Spans in one order, each with the markers it would really be saved with: an origin
+     * that no longer fits the text, or that says what the editor writes anyway, is left out.
+     *
+     * Inline styles are compared as saving places their markers: cut at every line end,
+     * without the spaces at their ends and without a line's list or quote marker. Markdown
+     * cannot say that a style covers those, and none of them shows on screen, so an
+     * editor whose bold runs over a line end equals one with bold on both lines.
+     */
+    private fun normalized(spans: List<MarkupStyleRange>, text: CharSequence): List<MarkupStyleRange> =
+        MarkdownSerializer.asSaved(spans, text)
+            // Which characters are saved with a backslash is not a style on screen; a
+            // character that loses its backslash and changes meaning shows as a difference
+            // in text or in the other styles.
+            .filterNot { it.style is MarkupStyle.Escaped }
+            .map { MarkdownSerializer.withEffectiveOrigin(it, text) }
+            .sortedWith(
+                compareBy<MarkupStyleRange>(
+                    { it.start }, { it.end }, { it.style.toString() }, { it.origin?.open.orEmpty() }, { it.origin?.close.orEmpty() },
+                ),
+            )
 
-    private fun withoutNbsp(text: String): String = text.replace('\u00A0', ' ')
 
     fun describeDifference(expected: EditorView, actual: EditorView): String = buildString {
         if (expected.text != actual.text) {

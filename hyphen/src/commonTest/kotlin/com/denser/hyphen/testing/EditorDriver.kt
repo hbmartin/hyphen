@@ -17,8 +17,12 @@ import com.denser.hyphen.ui.internal.processMarkdownInput
  * inside a marker the field draws as one glyph, where a user cannot. A finding made here
  * is replayed in the real field (`RealFieldReplayTest`) before it is called user-facing.
  */
-class EditorDriver(source: String) {
-    val state = HyphenTextState(source).also { it.isFocused = true }
+class EditorDriver(val state: HyphenTextState) {
+    constructor(source: String) : this(HyphenTextState(source))
+
+    init {
+        state.isFocused = true
+    }
 
     /** Length of the text on screen. */
     val length: Int get() = state.textFieldState.text.length

@@ -1,0 +1,12 @@
+{
+  "id": "fault-16-clearing-styles-splits-a-bare-address",
+  "foundBy": "property survey, seed 20260101",
+  "rule": "MatchesFreshLoad",
+  "kind": "bare-url",
+  "userReachable": "yes",
+  "source": "see http://example.com/page now\n",
+  "expectedSave": "see http://example.com/page now\n",
+  "script": [
+    "clear 4 11"
+  ]
+}

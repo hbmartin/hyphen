@@ -446,20 +446,20 @@ class HyphenTextStateTest {
     }
 
     @Test
-    fun `dragging selection over a completed mention does not delete it when non-breaking spaces are present`() {
+    fun `dragging selection over a completed mention does not delete it`() {
         val triggerConfigs = listOf(TriggerConfig(trigger = "@", scheme = "mention"))
         val state = HyphenTextState("", triggerConfigs)
         state.isFocused = true
 
-        // Complete a mention with a trailing non-breaking space (so text is "@Alice\u00A0")
+        // Complete a mention with a trailing space (so text is "@Alice ")
         state.textFieldState.edit {
             replace(0, 0, "@Al")
             selection = TextRange(3)
             state.processInput(this)
         }
-        state.completeMention("123", "@Alice") // Replaces "@Al" with "@Alice\u00A0"
+        state.completeMention("123", "@Alice") // Replaces "@Al" with "@Alice "
 
-        assertEquals("@Alice\u00A0", state.textFieldState.text.toString())
+        assertEquals("@Alice ", state.textFieldState.text.toString())
         assertEquals(1, state.spans.size)
 
         // Simulate dragging selection: change selection to select the mention (0..5) without text changes
@@ -469,7 +469,7 @@ class HyphenTextStateTest {
         }
 
         // Verify the mention was NOT deleted
-        assertEquals("@Alice\u00A0", state.textFieldState.text.toString())
+        assertEquals("@Alice ", state.textFieldState.text.toString())
         assertEquals(1, state.spans.size)
     }
 
@@ -739,7 +739,10 @@ class HyphenTextStateTest {
         val state = HyphenTextState("**Bold**")
         assertEquals("Bold", state.text)
 
+        // The caret is in front of the bold text, so what is typed there is not bold.
+        state.select(0)
         state.typeAt(0, "#")
+        state.select(1)
         state.typeAt(1, " ")
 
         assertEquals("Bold", state.text)
@@ -1451,5 +1454,28 @@ class HyphenTextStateTest {
         state.typeAt(3, "x")
         state.typeAt(4, "y")
         assertEquals(listOf(true, false), forces)
+    }
+
+    @Test
+    fun `pasted Windows line ends leave the caret after the pasted text`() {
+        val state = HyphenTextState("ab")
+        state.typeAt(1, "x\r\ny\r\nz")
+
+        assertEquals("ax\ny\nzb", state.text)
+        assertEquals(TextRange(6), state.selection)
+    }
+
+    @Test
+    fun `text typed over a selection that spans lines is read as a whole`() {
+        val state = HyphenTextState("| a |\n| - |\n| c |\n\nz")
+        state.select(16, 18)
+        state.textFieldState.edit {
+            replace(16, 18, "\n\n")
+            selection = TextRange(18)
+            state.processInput(this)
+        }
+
+        assertEquals("| a |\n| - |\n| c \n\n\nz", state.text)
+        assertEquals("| a |\n| - |\n| c \n\n\nz", state.toMarkdown())
     }
 }

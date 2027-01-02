@@ -355,8 +355,8 @@ class MarkdownProcessorTest {
     }
 
     @Test
-    fun `lists, checkboxes, nbsp, unicode bullets, and paren ordered lists adhere to invariants`() {
-        val text = "•\u00A0Unicode\n  - [x] Done\n    continued\n1) Paren ignored\n1. Dot ordered"
+    fun `lists, checkboxes, unicode bullets, and paren ordered lists adhere to invariants`() {
+        val text = "• Unicode\n  - [x] Done\n    continued\n1) Paren ignored\n1. Dot ordered"
         val res = MarkdownProcessor.process(text, cursorPosition = 0)
         assertNotNull(res)
         assertEquals(text, res.cleanText)
@@ -451,10 +451,16 @@ class MarkdownProcessorTest {
     }
 
     @Test
-    fun `normalizeMarkdownInput returns same instance when clean and normalizes nbsp and bullets`() {
+    fun `normalizeMarkdownInput returns same instance when clean and reads the drawn bullet as a list marker`() {
         val clean = "hello world\n- item"
         assertEquals(true, normalizeMarkdownInput(clean) === clean)
-        assertEquals("- item\nhello world ", normalizeMarkdownInput("• item\nhello world\u00A0"))
+        assertEquals("- item\n  - nested\nhello • world", normalizeMarkdownInput("• item\n  • nested\nhello • world"))
+        // A non-breaking space is the file's own character: it is not a space to the parser,
+        // and a bullet followed by one is not a list marker.
+        val nbsp = "•\u00A0item\nhello world\u00A0"
+        assertEquals(true, normalizeMarkdownInput(nbsp) === nbsp)
+        assertEquals("-", normalizeMarkdownInput("• ").substring(0, 1), "a bullet and a space at the very end")
+        assertEquals("•", normalizeMarkdownInput("•"))
     }
 
     @Test

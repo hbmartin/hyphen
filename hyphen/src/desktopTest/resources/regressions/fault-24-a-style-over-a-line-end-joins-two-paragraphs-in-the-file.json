@@ -1,0 +1,13 @@
+{
+  "id": "fault-24-a-style-over-a-line-end-joins-two-paragraphs-in-the-file",
+  "foundBy": "section model test, seed 8, reduced by hand",
+  "rule": "ExpectedSave",
+  "kind": "text",
+  "note": "A line was selected together with its line end and underlined. The closing tag was written after the line end, on the empty line below: `<u>ex\\n</u>\\nab`. The editor reads that back as it shows it, but the empty line between the two paragraphs is gone from the file, and any other program reads one paragraph. Code was written the same way.",
+  "userReachable": "yes",
+  "source": "ex\n\nab\n",
+  "expectedSave": "<u>ex</u>\n\nab\n",
+  "script": [
+    "style 0 3 Underline"
+  ]
+}

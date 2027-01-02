@@ -154,6 +154,9 @@ internal class HyphenOutputTransformation(
                 is MarkupStyle.InlineCode -> applyWithPill(cfg.code.inlineStyle, cfg.code.inlinePill, visualStart, visualEnd)
                 is MarkupStyle.Link -> addStyle(cfg.link, visualStart, visualEnd)
 
+                // Only tells saving to write a backslash; nothing to draw.
+                is MarkupStyle.Escaped -> {}
+
                 is MarkupStyle.Mention -> {
                     val textSpan = cfg.mentions.byScheme[style.scheme] ?: cfg.mentions.default
                     val pill = if (cfg.mentions.pillsByScheme.containsKey(style.scheme)) {

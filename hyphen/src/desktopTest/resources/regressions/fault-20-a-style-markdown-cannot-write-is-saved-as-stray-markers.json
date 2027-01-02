@@ -1,0 +1,13 @@
+{
+  "id": "fault-20-a-style-markdown-cannot-write-is-saved-as-stray-markers",
+  "foundBy": "property survey, seed 20260101, reduced by hand",
+  "rule": "MatchesFreshLoad",
+  "kind": "text",
+  "note": "Struck-out punctuation before a letter has no Markdown. It was put on anyway and saved as \"~~.~~c\", which opens as those six characters. The style is now refused.",
+  "userReachable": "yes",
+  "source": ".c",
+  "expectedSave": ".c",
+  "script": [
+    "style 0 1 Strikethrough"
+  ]
+}

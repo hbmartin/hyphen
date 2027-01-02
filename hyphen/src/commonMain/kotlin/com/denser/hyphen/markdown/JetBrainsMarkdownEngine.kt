@@ -2,6 +2,8 @@ package com.denser.hyphen.markdown
 
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
+import com.denser.hyphen.model.StyleSets
+import com.denser.hyphen.model.SpanOrigin
 import com.denser.hyphen.model.TriggerConfig
 import com.denser.hyphen.state.BlockStyleManager
 import org.intellij.markdown.IElementType
@@ -29,6 +31,9 @@ internal object JetBrainsMarkdownEngine {
         MarkdownElementTypes.HTML_BLOCK,
     )
 
+    /** Styles that can be written inside themselves. */
+    private val NESTABLE_STYLES: Set<MarkupStyle> get() = StyleSets.nestable
+
     private val HEADING_STYLE_BY_TYPE = mapOf(
         MarkdownElementTypes.ATX_1 to MarkupStyle.H1,
         MarkdownElementTypes.ATX_2 to MarkupStyle.H2,
@@ -43,6 +48,7 @@ internal object JetBrainsMarkdownEngine {
         cursorPosition: Int,
         triggerConfigs: List<TriggerConfig>,
         parseRange: IntRange?,
+        escapes: MarkdownProcessor.Escapes = MarkdownProcessor.Escapes.None,
     ): MarkdownProcessor.IncrementalResult? {
         if (rawText.isEmpty()) return null
 
@@ -56,8 +62,9 @@ internal object JetBrainsMarkdownEngine {
             val slice = rawText.substring(rangeStart, rangeEnd)
             val localCursor = (cursorPosition - rangeStart).coerceIn(0, slice.length)
 
-            val localResult = process(slice, localCursor, triggerConfigs, parseRange = null)
-                ?: return null
+            val localResult = process(
+                slice, localCursor, triggerConfigs, parseRange = null, escapes.within(rangeStart, rangeEnd),
+            ) ?: return null
 
             val shiftedSpans = localResult.newSpans.map { span ->
                 span.copy(start = span.start + rangeStart, end = span.end + rangeStart)
@@ -78,7 +85,7 @@ internal object JetBrainsMarkdownEngine {
         }
 
         val fullText = if (rawText is String) rawText else rawText.toString()
-        val result = process(fullText, cursorPosition, triggerConfigs, parseRange = null) ?: return null
+        val result = process(fullText, cursorPosition, triggerConfigs, parseRange = null, escapes) ?: return null
         return MarkdownProcessor.IncrementalResult(
             replaceStart = 0,
             replaceEnd = fullText.length,
@@ -96,11 +103,12 @@ internal object JetBrainsMarkdownEngine {
         cursorPosition: Int,
         triggerConfigs: List<TriggerConfig>,
         parseRange: IntRange?,
+        escapes: MarkdownProcessor.Escapes = MarkdownProcessor.Escapes.None,
     ): MarkdownProcessor.ProcessResult? {
         if (rawText.isEmpty()) return null
 
         if (parseRange != null) {
-            val inc = processIncremental(rawText, cursorPosition, triggerConfigs, parseRange)
+            val inc = processIncremental(rawText, cursorPosition, triggerConfigs, parseRange, escapes)
                 ?: return null
             return MarkdownProcessor.ProcessResult(
                 cleanText = rawText.substring(0, inc.replaceStart) + inc.replacementText + rawText.substring(inc.replaceEnd),
@@ -111,7 +119,10 @@ internal object JetBrainsMarkdownEngine {
             )
         }
 
-        val normalizedInput = normalizeMarkdownInput(rawText)
+        // The parser reads a copy in which the characters that came from escapes are
+        // replaced by one that no rule reads as a marker. Everything else, and so every
+        // piece of text that is kept, is taken from [rawText].
+        val normalizedInput = shielded(normalizeMarkdownInput(rawText), escapes.shielded)
         val root = parser.buildMarkdownTreeFromString(normalizedInput as CharSequence)
 
         val mentionSchemes = triggerConfigs.map { it.scheme }.toHashSet()
@@ -128,9 +139,10 @@ internal object JetBrainsMarkdownEngine {
             rawSpans = rawSpans,
             closedStyles = closedStyles,
             excludedTriggerRanges = excludedTriggerRanges,
+            escapes = escapes,
         )
 
-        walkNode(root, ctx, inBlockQuote = false, parentType = null)
+        walkTopLevelBlocks(root, ctx)
 
         if (triggerConfigs.isNotEmpty()) {
             TriggerMentionScanner.scan(
@@ -152,10 +164,24 @@ internal object JetBrainsMarkdownEngine {
 
         val cleanText = applyDeletions(rawText, mergedDeletions)
         val deletionMapper = MarkdownProcessor.DeletionMapper(mergedDeletions)
+        // A style written inside the same style (`*a *b* c*`) is kept as its own span, with
+        // its markers, so that it is saved as written. Spans arrive outermost first.
+        val reach = HashMap<MarkupStyle, Int>()
         val cleanSpans = rawSpans.mapNotNull { span ->
             val cleanStart = deletionMapper.map(span.start, cleanText.length)
             val cleanEnd = deletionMapper.map(span.end, cleanText.length)
-            if (cleanStart < cleanEnd) span.copy(start = cleanStart, end = cleanEnd) else null
+            if (cleanStart >= cleanEnd) return@mapNotNull null
+            val origin = span.origin ?: return@mapNotNull span.copy(start = cleanStart, end = cleanEnd)
+
+            val insideSameStyle = span.style in NESTABLE_STYLES && (reach[span.style] ?: -1) >= span.end
+            if (span.style in NESTABLE_STYLES) reach[span.style] = maxOf(reach[span.style] ?: -1, span.end)
+            // The editor's own markers need no record: a span without one is saved with them.
+            // But without one they are never written around a line end, so a style that
+            // starts or ends with a line end keeps its record.
+            val isDefault = !insideSameStyle &&
+                origin == MarkdownSerializer.defaultMarkers(span.style, cleanText, cleanStart, cleanEnd) &&
+                !MarkdownSerializer.hasLineEndAtAnEdge(span.style, cleanText, cleanStart, cleanEnd)
+            span.copy(start = cleanStart, end = cleanEnd, origin = if (isDefault) null else origin)
         }
         val cleanCursor = deletionMapper.map(cursorPosition, cleanText.length)
 
@@ -165,6 +191,7 @@ internal object JetBrainsMarkdownEngine {
             newCursorPosition = cleanCursor,
             explicitlyClosedStyles = closedStyles,
             rawDeletions = mergedDeletions,
+            blockStarts = topLevelBlockStarts(root),
         )
     }
 
@@ -176,9 +203,154 @@ internal object JetBrainsMarkdownEngine {
         val rawSpans: MutableList<MarkupStyleRange>,
         val closedStyles: MutableSet<MarkupStyle>,
         val excludedTriggerRanges: MutableList<IntRange>,
-    )
+        /** Where a backslash before a punctuation character is an escape. */
+        val escapes: MarkdownProcessor.Escapes = MarkdownProcessor.Escapes.None,
+    ) {
+        /** How many nodes deep the walk is. */
+        var depth: Int = 0
+
+        /** Above zero while the text of a link is being walked. */
+        var insideLink: Int = 0
+
+        /** The markers around the text between [innerStart] and [innerEnd], as written. */
+        fun origin(outerStart: Int, innerStart: Int, innerEnd: Int, outerEnd: Int): SpanOrigin =
+            SpanOrigin(rawText.substring(outerStart, innerStart), rawText.substring(innerEnd, outerEnd))
+
+        /** Set when the block being walked nests deeper than [MAX_NESTING]. */
+        var tooDeep: Boolean = false
+    }
+
+    /**
+     * How many nodes deep the walk follows the tree. Real documents stay far below this: ten
+     * nested lists holding styled text is about forty. A top-level block that nests deeper is
+     * left exactly as written, with nothing styled and nothing hidden, so it shows as source
+     * and saves unchanged. Without a limit, a line of a few thousand `>` overflows the stack.
+     */
+    internal const val MAX_NESTING = 100
+
+    /**
+     * Walks each top-level block on its own. A block that turns out to nest too deeply is
+     * undone as a whole: styling only its outer levels would save text whose nesting differs
+     * from the file's, and that text would be read differently the next time it is opened.
+     */
+    private fun walkTopLevelBlocks(root: ASTNode, ctx: WalkContext) {
+        for (block in root.children) {
+            val deletionsBefore = ctx.deletions.size
+            val spansBefore = ctx.rawSpans.size
+            val excludedBefore = ctx.excludedTriggerRanges.size
+            val closedBefore: Set<MarkupStyle> =
+                if (ctx.closedStyles.isEmpty()) emptySet() else ctx.closedStyles.toSet()
+
+            ctx.depth = 1
+            ctx.tooDeep = false
+            walkNode(block, ctx, inBlockQuote = false, parentType = root.type)
+
+            if (ctx.tooDeep) {
+                truncate(ctx.deletions, deletionsBefore)
+                truncate(ctx.rawSpans, spansBefore)
+                truncate(ctx.excludedTriggerRanges, excludedBefore)
+                ctx.closedStyles.retainAll(closedBefore)
+                if (block.startOffset < block.endOffset) {
+                    ctx.excludedTriggerRanges += block.startOffset until block.endOffset
+                }
+            }
+        }
+        ctx.tooDeep = false
+    }
+
+    /**
+     * Where [text] can be cut between two top-level blocks: the start of every block but
+     * the first, left out where the block before it ends in a block that is still open.
+     * Only the blocks are read, not the text inside them, which takes a fraction of the
+     * time of reading the file.
+     *
+     * A code fence inside a list item that is never closed ends where the item ends. Read
+     * on its own it would go on to the end of the text, so the text after such a block is
+     * not offered as a place to cut.
+     */
+    fun cutPlaces(text: String): List<Int> {
+        if (text.isEmpty()) return emptyList()
+        val root = parser.parse(MarkdownElementTypes.MARKDOWN_FILE, normalizeMarkdownInput(text), parseInlines = false)
+        val places = ArrayList<Int>()
+        var previous: ASTNode? = null
+        for (child in root.children) {
+            val type = child.type
+            if (type == MarkdownTokenTypes.EOL || type == MarkdownTokenTypes.WHITE_SPACE) continue
+            if (child.startOffset >= child.endOffset) continue
+            val before = previous
+            if (before != null && !endsInOpenBlock(before, text)) places.add(child.startOffset)
+            previous = child
+        }
+        return places
+    }
+
+    private fun endsInOpenBlock(block: ASTNode, text: String): Boolean {
+        var node = block
+        var depth = 0
+        while (depth++ < MAX_NESTING * 2) {
+            when (node.type) {
+                // A quote ends at the first empty line, and whatever is open inside it with it.
+                MarkdownElementTypes.BLOCK_QUOTE -> return false
+                MarkdownElementTypes.CODE_FENCE -> return node.children.none { it.type == MarkdownTokenTypes.CODE_FENCE_END }
+                MarkdownElementTypes.HTML_BLOCK -> return isOpenHtml(text.substring(node.startOffset, node.endOffset))
+            }
+            node = node.children.lastOrNull {
+                it.type != MarkdownTokenTypes.EOL && it.type != MarkdownTokenTypes.WHITE_SPACE && it.startOffset < it.endOffset
+            } ?: return false
+        }
+        return true
+    }
+
+    /** True for an HTML block of a kind that an empty line does not end, with its end missing. */
+    private fun isOpenHtml(html: String): Boolean {
+        val lower = html.trimStart().lowercase()
+        fun opens(tag: String): Boolean =
+            lower.startsWith("<$tag") && (lower.length == tag.length + 1 || !lower[tag.length + 1].isLetterOrDigit())
+        return when {
+            lower.startsWith("<!--") -> "-->" !in lower
+            lower.startsWith("<?") -> "?>" !in lower
+            lower.startsWith("<![cdata[") -> "]]>" !in lower
+            lower.startsWith("<!") -> '>' !in lower
+            opens("script") -> "</script>" !in lower
+            opens("pre") -> "</pre>" !in lower
+            opens("style") -> "</style>" !in lower
+            opens("textarea") -> "</textarea>" !in lower
+            else -> false
+        }
+    }
+
+    /** Where each top-level block starts: every child of the file that is not a line end or blank space. */
+    private fun topLevelBlockStarts(root: ASTNode): List<Int> {
+        val starts = ArrayList<Int>()
+        for (child in root.children) {
+            val type = child.type
+            if (type == MarkdownTokenTypes.EOL || type == MarkdownTokenTypes.WHITE_SPACE) continue
+            if (child.startOffset < child.endOffset) starts.add(child.startOffset)
+        }
+        return starts
+    }
+
+    private fun <T> truncate(list: MutableList<T>, size: Int) {
+        while (list.size > size) list.removeAt(list.size - 1)
+    }
 
     private fun walkNode(
+        node: ASTNode,
+        ctx: WalkContext,
+        inBlockQuote: Boolean,
+        parentType: IElementType?,
+    ) {
+        if (ctx.tooDeep) return
+        if (ctx.depth >= MAX_NESTING) {
+            ctx.tooDeep = true
+            return
+        }
+        ctx.depth++
+        walkNodeAtDepth(node, ctx, inBlockQuote, parentType)
+        ctx.depth--
+    }
+
+    private fun walkNodeAtDepth(
         node: ASTNode,
         ctx: WalkContext,
         inBlockQuote: Boolean,
@@ -188,6 +360,13 @@ internal object JetBrainsMarkdownEngine {
 
         if (type in PASSTHROUGH_TYPES) {
             emitPassthrough(ctx, node.startOffset, node.endOffset)
+            return
+        }
+
+        if (ctx.escapes.readsSomewhere &&
+            (type == MarkdownTokenTypes.TEXT || type == MarkdownTokenTypes.ESCAPED_BACKTICKS)
+        ) {
+            readEscapes(node, ctx)
             return
         }
 
@@ -266,6 +445,39 @@ internal object JetBrainsMarkdownEngine {
         }
     }
 
+    /**
+     * Takes the backslash of every escape out of a piece of plain text, and marks the
+     * character after it. Only text reaches this: code, addresses, HTML and raw blocks are
+     * handled before their text is walked, and a backslash in those is a backslash.
+     */
+    private fun readEscapes(node: ASTNode, ctx: WalkContext) {
+        val text = ctx.rawText
+        val end = node.endOffset
+        var i = node.startOffset
+        while (i < end - 1) {
+            if (text[i] == '\\' && MarkdownProcessor.isEscapable(text[i + 1]) && ctx.escapes.readsAt(i)) {
+                addDeletion(ctx, i, i + 1)
+                ctx.rawSpans += MarkupStyleRange(MarkupStyle.Escaped, i + 1, i + 2)
+                i += 2
+            } else {
+                i++
+            }
+        }
+    }
+
+    /** [text] with the character at each of [places] replaced by one that is never a marker. */
+    private fun shielded(text: String, places: IntArray): String {
+        if (places.isEmpty()) return text
+        val chars = text.toCharArray()
+        for (place in places) {
+            if (place in chars.indices && chars[place] != '\n') chars[place] = SHIELD
+        }
+        return chars.concatToString()
+    }
+
+    /** Stands in for an escaped character while the editor's own text is read: a letter to every rule. */
+    private const val SHIELD = '\uE000'
+
     private fun emitPassthrough(ctx: WalkContext, start: Int, end: Int) {
         if (start >= end) return
         ctx.rawSpans += MarkupStyleRange(
@@ -301,7 +513,7 @@ internal object JetBrainsMarkdownEngine {
         val innerEnd = end - markerLen
         addDeletion(ctx, start, innerStart)
         addDeletion(ctx, innerEnd, end)
-        ctx.rawSpans += MarkupStyleRange(style, innerStart, innerEnd)
+        ctx.rawSpans += MarkupStyleRange(style, innerStart, innerEnd, ctx.origin(start, innerStart, innerEnd, end))
         if (ctx.cursorPosition == end) ctx.closedStyles += style
         walkChildrenInRange(node, ctx, innerStart, innerEnd, inBlockQuote)
         return true
@@ -352,7 +564,9 @@ internal object JetBrainsMarkdownEngine {
 
         addDeletion(ctx, start, innerStart)
         addDeletion(ctx, innerEnd, end)
-        ctx.rawSpans += MarkupStyleRange(MarkupStyle.InlineCode, innerStart, innerEnd)
+        ctx.rawSpans += MarkupStyleRange(
+            MarkupStyle.InlineCode, innerStart, innerEnd, ctx.origin(start, innerStart, innerEnd, end),
+        )
         if (ctx.cursorPosition == end) ctx.closedStyles += MarkupStyle.InlineCode
     }
 
@@ -382,7 +596,9 @@ internal object JetBrainsMarkdownEngine {
         if (effectiveEnd < end) {
             addDeletion(ctx, effectiveEnd, end)
         }
-        ctx.rawSpans += MarkupStyleRange(headingStyle, contentStart, effectiveEnd)
+        ctx.rawSpans += MarkupStyleRange(
+            headingStyle, contentStart, effectiveEnd, ctx.origin(start, contentStart, effectiveEnd, end),
+        )
 
         val atxContent = node.children.firstOrNull { it.type == MarkdownTokenTypes.ATX_CONTENT }
         if (atxContent != null) {
@@ -444,9 +660,17 @@ internal object JetBrainsMarkdownEngine {
             if (ctx.cursorPosition == node.endOffset) ctx.closedStyles += mention
         } else {
             val linkStyle = MarkupStyle.Link(cleanDest)
-            ctx.rawSpans += MarkupStyleRange(linkStyle, innerStart, innerEnd)
+            ctx.rawSpans += MarkupStyleRange(
+                linkStyle, innerStart, innerEnd,
+                ctx.origin(linkText.startOffset, innerStart, innerEnd, node.endOffset),
+            )
             if (ctx.cursorPosition == node.endOffset) ctx.closedStyles += linkStyle
-            walkChildrenInRange(linkText, ctx, innerStart, innerEnd, inBlockQuote)
+            ctx.insideLink++
+            try {
+                walkChildrenInRange(linkText, ctx, innerStart, innerEnd, inBlockQuote)
+            } finally {
+                ctx.insideLink--
+            }
         }
     }
 
@@ -462,7 +686,7 @@ internal object JetBrainsMarkdownEngine {
         addDeletion(ctx, start, start + 1)
         addDeletion(ctx, end - 1, end)
         val style = MarkupStyle.Link(url)
-        ctx.rawSpans += MarkupStyleRange(style, start + 1, end - 1)
+        ctx.rawSpans += MarkupStyleRange(style, start + 1, end - 1, ctx.origin(start, start + 1, end - 1, end))
         if (ctx.cursorPosition == end) ctx.closedStyles += style
     }
 
@@ -470,6 +694,8 @@ internal object JetBrainsMarkdownEngine {
         val start = node.startOffset
         val end = node.endOffset
         ctx.excludedTriggerRanges += start until end
+        // An address inside a link's text is that link's text, not a second link.
+        if (ctx.insideLink > 0) return
         val url = ctx.rawText.substring(start, end)
         if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
             return
@@ -478,8 +704,7 @@ internal object JetBrainsMarkdownEngine {
     }
 
     private fun handleBlockQuote(node: ASTNode, ctx: WalkContext) {
-        var lineStart = ctx.rawText.lastIndexOf('\n', (node.startOffset - 1).coerceAtLeast(0))
-            .let { if (it == -1) 0 else it + 1 }
+        var lineStart = BlockStyleManager.lineStartAt(ctx.rawText, node.startOffset)
         val blockEnd = node.endOffset
 
         var quoteActive = false
@@ -489,10 +714,10 @@ internal object JetBrainsMarkdownEngine {
 
             val hasLeadingQuoteWithSpace = lineStart + 1 < lineEnd &&
                 ctx.rawText[lineStart] == '>' &&
-                (ctx.rawText[lineStart + 1] == ' ' || ctx.rawText[lineStart + 1] == '\u00A0' || ctx.rawText[lineStart + 1] == '\t')
+                (ctx.rawText[lineStart + 1] == ' ' || ctx.rawText[lineStart + 1] == '\t')
             val isEmptyQuoteContinuation = quoteActive && lineStart < lineEnd &&
                 ctx.rawText[lineStart] == '>' &&
-                (lineStart + 1 == lineEnd || ctx.rawText.substring(lineStart + 1, lineEnd).all { it == ' ' || it == '\t' || it == '\u00A0' })
+                (lineStart + 1 == lineEnd || ctx.rawText.substring(lineStart + 1, lineEnd).all { it == ' ' || it == '\t' })
 
             if (hasLeadingQuoteWithSpace || isEmptyQuoteContinuation) {
                 quoteActive = true
@@ -544,7 +769,8 @@ internal object JetBrainsMarkdownEngine {
             val lineEnd = if (nextNl == -1 || nextNl > blockEnd) blockEnd else nextNl
 
             val indentLen = BlockStyleManager.leadingIndentLength(ctx.rawText, lineStart, lineEnd)
-            if (indentLen >= 4) {
+            // A character that came from an escape (`\*` in the file) is text, not a marker.
+            if (indentLen >= 4 && !ctx.escapes.isShielded(lineStart + indentLen)) {
                 matchListLineSpan(
                     rawText = ctx.rawText,
                     lineStart = lineStart,
@@ -608,21 +834,29 @@ internal object JetBrainsMarkdownEngine {
         }
     }
 
-    private fun collectInlineHtmlTags(node: ASTNode, out: MutableList<ASTNode>) {
-        if (node.type in PASSTHROUGH_TYPES ||
-            node.type == MarkdownElementTypes.CODE_SPAN ||
-            node.type == MarkdownElementTypes.INLINE_LINK ||
-            node.type == MarkdownElementTypes.AUTOLINK ||
-            node.type == GFMTokenTypes.GFM_AUTOLINK
-        ) {
-            return
-        }
-        if (node.type == MarkdownTokenTypes.HTML_TAG) {
-            out += node
-            return
-        }
-        for (child in node.children) {
-            collectInlineHtmlTags(child, out)
+    /** Collects the HTML tag leaves under [root] in document order, without recursion. */
+    private fun collectInlineHtmlTags(root: ASTNode, out: MutableList<ASTNode>) {
+        val pending = ArrayDeque<ASTNode>()
+        pending.addLast(root)
+        while (pending.isNotEmpty()) {
+            val node = pending.removeLast()
+            val type = node.type
+            if (type in PASSTHROUGH_TYPES ||
+                type == MarkdownElementTypes.CODE_SPAN ||
+                type == MarkdownElementTypes.INLINE_LINK ||
+                type == MarkdownElementTypes.AUTOLINK ||
+                type == GFMTokenTypes.GFM_AUTOLINK
+            ) {
+                continue
+            }
+            if (type == MarkdownTokenTypes.HTML_TAG) {
+                out += node
+                continue
+            }
+            val children = node.children
+            for (i in children.indices.reversed()) {
+                pending.addLast(children[i])
+            }
         }
     }
 
@@ -691,9 +925,15 @@ internal object JetBrainsMarkdownEngine {
         return sb.toString()
     }
 
-    private fun containsNodeType(node: ASTNode, target: IElementType): Boolean {
-        if (node.type == target) return true
-        return node.children.any { containsNodeType(it, target) }
+    private fun containsNodeType(root: ASTNode, target: IElementType): Boolean {
+        val pending = ArrayDeque<ASTNode>()
+        pending.addLast(root)
+        while (pending.isNotEmpty()) {
+            val node = pending.removeLast()
+            if (node.type == target) return true
+            pending.addAll(node.children)
+        }
+        return false
     }
 
     private fun isSupportedUrlScheme(url: String): Boolean =
@@ -701,5 +941,5 @@ internal object JetBrainsMarkdownEngine {
             url.startsWith("https://", ignoreCase = true) ||
             url.startsWith("mailto:", ignoreCase = true)
 
-    private fun isHeadingSepChar(c: Char): Boolean = c == ' ' || c == '\t' || c == '\u00A0'
+    private fun isHeadingSepChar(c: Char): Boolean = c == ' ' || c == '\t'
 }

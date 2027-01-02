@@ -1,0 +1,12 @@
+{
+  "id": "fault-26-a-carriage-return-in-new-text-misplaces-the-caret",
+  "foundBy": "section model test, seed 14, reduced by hand",
+  "rule": "RawBlocksCurrent",
+  "kind": "stale-raw-block",
+  "note": "The end of a comment and the line end after it were replaced with a Windows line end. The editor turns that into a plain line end, but left the caret where it was before the text got one character shorter. Everything after works out what changed from the caret, so it read the wrong line again and the comment kept the source it had before.",
+  "userReachable": "yes",
+  "source": "<!-- a -->\n\nb",
+  "script": [
+    "replace 9 11 \"\\r\\n\""
+  ]
+}

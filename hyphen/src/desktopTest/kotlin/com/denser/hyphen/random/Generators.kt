@@ -122,6 +122,21 @@ object NoteGen {
         if (c.chance(40)) text = "\uFEFF$text"
         return text
     }
+
+    /** A note of four to fifteen blocks: long enough to be held in several sections. */
+    fun longNote(c: Chooser): String {
+        val blocks = (0..3 + c.int(12)).map { block(c) }
+        val joined = StringBuilder()
+        blocks.forEachIndexed { index, block ->
+            if (index > 0) joined.append(if (c.chance(10)) "\n" else if (c.chance(8)) "\n\n\n" else "\n\n")
+            joined.append(block)
+        }
+        if (!c.chance(4)) joined.append('\n')
+        var text = joined.toString()
+        if (c.chance(20)) text = text.replace("\n", "\r\n")
+        if (c.chance(40)) text = "\uFEFF$text"
+        return text
+    }
 }
 
 /** Short edit scripts biased toward the characters that turn text into Markdown. */
@@ -159,4 +174,10 @@ object ScriptGen {
     fun script(c: Chooser, maxEdits: Int = 6): List<Edit> = (0 until 1 + c.int(maxEdits)).map { edit(c) }
 
     fun case(c: Chooser, maxEdits: Int = 6): EditorCase = EditorCase(NoteGen.note(c), script(c, maxEdits))
+
+    /** A longer note and its edits, for the tests that hold a note in sections. */
+    fun longCase(c: Chooser, maxEdits: Int = 8): EditorCase = EditorCase(NoteGen.longNote(c), script(c, maxEdits))
+
+    /** Section sizes that make many sections of a short note, down to one for each block. */
+    val sectionSizes = listOf(1, 1, 24, 60, 150)
 }

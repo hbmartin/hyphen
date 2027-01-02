@@ -1,0 +1,13 @@
+{
+  "id": "fault-18-typing-in-a-heading-inside-a-list-item-moves-the-heading-out",
+  "foundBy": "property survey, seed 20260101, reduced by hand",
+  "rule": "MatchesFreshLoad",
+  "kind": "text",
+  "note": "The heading of a list item was stretched over the item's marker, so it was saved before the marker: a heading that shows \"- itemx\" and no list item.",
+  "userReachable": "yes",
+  "source": "- ## item\n",
+  "expectedSave": "- ## itemx\n",
+  "script": [
+    "insert 6 \"x\""
+  ]
+}

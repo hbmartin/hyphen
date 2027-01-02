@@ -153,11 +153,13 @@ tasks.named<Test>("desktopTest") {
     systemProperty("hyphen.knownFailures.dir", knownFailuresDir.asFile.absolutePath)
     systemProperty("hyphen.fixtures.dir", layout.projectDirectory.dir("src/desktopTest/resources/fixtures").asFile.absolutePath)
     systemProperty("hyphen.regressions.dir", layout.projectDirectory.dir("src/desktopTest/resources/regressions").asFile.absolutePath)
+    systemProperty("hyphen.recorded.dir", layout.projectDirectory.dir("src/desktopTest/resources/recorded").asFile.absolutePath)
     systemProperty("hyphen.ratchet.update", ratchetUpdate.get())
     systemProperty("hyphen.reports.dir", layout.buildDirectory.dir("reports/hyphen").get().asFile.absolutePath)
     // Passed through when given: -Phyphen.seed, -Phyphen.rules, -Phyphen.property.seconds, ...
     providers.gradlePropertiesPrefixedBy("hyphen.").get().forEach { (name, value) -> systemProperty(name, value) }
     inputs.dir(knownFailuresDir)
+    inputs.dir(layout.projectDirectory.dir("src/desktopTest/resources/recorded"))
     inputs.property("corpusSkipped", corpusSkipped)
     // Rewriting the known-failure lists is a side effect: never skip it as up to date.
     outputs.upToDateWhen { !ratchetUpdate.get() }
@@ -287,6 +289,8 @@ tasks.register<Test>("keystrokeBench") {
 // Mutation testing with PIT, started by hand:
 //   ./gradlew :hyphen:mutationTest
 //   ./gradlew :hyphen:mutationTest -Pmutation.tests=unit     (the hand-written unit tests only)
+//   ./gradlew :hyphen:mutationTest -Pmutation.tests=checked  (adds fixtures and saved failures)
+//   ./gradlew :hyphen:mutationTest -Pmutation.tests=corpus   (adds the GFM specification; over an hour)
 //   ./gradlew :hyphen:mutationTest -Pmutation.classes=com.denser.hyphen.state.SpanManager*
 // PIT changes the compiled library one small step at a time and reports which changes no
 // test notices. The report is build/reports/pitest/index.html.
@@ -311,11 +315,15 @@ tasks.register<JavaExec>("mutationTest") {
     val reportDir = layout.buildDirectory.dir("reports/pitest")
     val targetClasses = providers.gradleProperty("mutation.classes")
         .orElse("com.denser.hyphen.markdown.*,com.denser.hyphen.state.*")
-    // "unit" is the hand-written tests; "all" adds fixtures, saved failures and the GFM
-    // specification. The larger corpus tiers and the random tests stay out: PIT reruns
-    // every test that touches a changed line, and random tests are not repeatable.
+    // "unit" is the hand-written tests. "checked" adds fixtures and saved failures, which
+    // are quick. "all" adds the recorded behaviour of generated edits, which notices a
+    // change but does not judge it. "corpus" also adds the GFM specification; it takes
+    // over an hour, because PIT reruns every test that touches a changed line. The larger
+    // corpus tiers and the random tests stay out: they are too slow or not repeatable.
     val unitTests = "com.denser.hyphen.markdown.*,com.denser.hyphen.state.*,com.denser.hyphen.ui.*,com.denser.hyphen.testing.*"
-    val allTests = "$unitTests,com.denser.hyphen.fixtures.*,com.denser.hyphen.corpus.CorpusTest"
+    val checkedTests = "$unitTests,com.denser.hyphen.fixtures.*"
+    val allTests = "$checkedTests,com.denser.hyphen.recorded.*"
+    val corpusTests = "$allTests,com.denser.hyphen.corpus.CorpusTest"
     val tests = providers.gradleProperty("mutation.tests").orElse("all")
     // An exact PIT test filter, for a one-off comparison.
     val testFilter = providers.gradleProperty("mutation.targetTests")
@@ -325,6 +333,7 @@ tasks.register<JavaExec>("mutationTest") {
         "-Dhyphen.knownFailures.dir=${knownFailuresDir.asFile.absolutePath}",
         "-Dhyphen.fixtures.dir=${layout.projectDirectory.dir("src/desktopTest/resources/fixtures").asFile.absolutePath}",
         "-Dhyphen.regressions.dir=${layout.projectDirectory.dir("src/desktopTest/resources/regressions").asFile.absolutePath}",
+        "-Dhyphen.recorded.dir=${layout.projectDirectory.dir("src/desktopTest/resources/recorded").asFile.absolutePath}",
         "-Dhyphen.reports.dir=${layout.buildDirectory.dir("reports/hyphen-mutation").get().asFile.absolutePath}",
         "-Xmx1g",
     )
@@ -334,9 +343,18 @@ tasks.register<JavaExec>("mutationTest") {
             "--targetClasses", targetClasses.get(),
             // Mentions are not used by the e-ink editor and are out of scope.
             "--excludedClasses", "com.denser.hyphen.markdown.TriggerMentionScanner*,com.denser.hyphen.state.TriggerScanner*",
-            "--targetTests", testFilter.orNull ?: if (tests.get() == "unit") unitTests else allTests,
+            "--targetTests", testFilter.orNull ?: when (tests.get()) {
+                "unit" -> unitTests
+                "checked" -> checkedTests
+                "corpus" -> corpusTests
+                else -> allTests
+            },
             "--excludedTestClasses", "com.denser.hyphen.corpus.CorpusTest\$*",
-            "--excludedMethods", "tierB_*,tierC_*,manualTiers,describeWhatIsDrawn",
+            // Left out of the library code that is changed: mentions (not used by the
+            // e-ink editor) and the Compose function that only remembers a state.
+            "--excludedMethods",
+            "tierB_*,tierC_*,tierF_*,manualTiers,describeWhatIsDrawn," +
+                "completeMention*,insertMention*,updateActiveTrigger*,dismissMention*,rememberHyphenTextState*",
             "--sourceDirs", layout.projectDirectory.dir("src/commonMain/kotlin").asFile.absolutePath,
             "--classPath", desktopTestClasspath.files.joinToString(","),
             "--mutableCodePaths", mainClasses.files.joinToString(","),

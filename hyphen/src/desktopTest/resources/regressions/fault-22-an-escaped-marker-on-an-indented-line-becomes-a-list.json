@@ -1,0 +1,13 @@
+{
+  "id": "fault-22-an-escaped-marker-on-an-indented-line-becomes-a-list",
+  "foundBy": "section model test, seed 20260201, reduced by hand",
+  "rule": "MatchesFreshLoad",
+  "kind": "styles",
+  "note": "An edit in a raw block reads the whole note again. The indented line of the paragraph above then became a list item: its star comes from `\\*` in the file, and the check for list lines in a paragraph did not know that.",
+  "userReachable": "yes",
+  "source": "b\n    \\* g\n\n<div>\nx\n</div>\n",
+  "expectedSave": "b\n    \\* g\n\n<diav>\nx\n</div>\n",
+  "script": [
+    "insert 14 \"a\""
+  ]
+}

@@ -12,3 +12,14 @@ class HyphenSnapshot internal constructor(
 
     override fun hashCode(): Int = data.hashCode()
 }
+
+/**
+ * The text, styles and ledger of a state, handed from one state to another without
+ * reading anything again: two sections of a note joined into one, or one cut in two.
+ */
+internal class StateParts(
+    val text: String,
+    val spans: List<com.denser.hyphen.model.MarkupStyleRange>,
+    val ledger: BlockLedger,
+    val selection: androidx.compose.ui.text.TextRange = androidx.compose.ui.text.TextRange(0),
+)
