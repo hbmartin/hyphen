@@ -1835,9 +1835,18 @@ class HyphenTextState internal constructor(
         passesLeft: Int,
     ): List<MarkupStyleRange> {
         val text = buffer.asCharSequence().toString()
+        val failureBefore = parseFailure
         val result = readMarkdown {
             MarkdownProcessor.process(text, buffer.selection.start, emptyList(), escapes = shieldFor(spans, text).ofThisText())
-        } ?: return spans
+        }
+        if (result == null) {
+            // The reading failed: the styles stay as they were.
+            if (parseFailure !== failureBefore) return spans
+            // Nothing in the text reads as Markdown now, so no block is where it was. Three
+            // backticks typed before the code `` a`b `` make five backticks followed by
+            // text with a backtick in it, and that opens no fence.
+            return SpanManager.consolidateSpans(withoutBlocks(spans))
+        }
         val mapper = if (result.rawDeletions.isEmpty()) null else MarkdownProcessor.DeletionMapper(result.rawDeletions)
         val cleanLength = result.cleanText.length
         val allInPlace = rewritten.all { block ->

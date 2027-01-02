@@ -1,0 +1,11 @@
+{
+  "id": "fault-45-backticks-typed-before-code-below-other-text",
+  "foundBy": "editSectionedNote fuzz target, 12 minutes at 1bc1ae4: sections of one block differed from the note held whole",
+  "rule": "MatchesFreshLoad",
+  "kind": "styles",
+  "userReachable": "yes",
+  "source": "x\n\n`` a`b alpha ``\n\n",
+  "script": [
+    "insert 3 \"```\""
+  ]
+}
