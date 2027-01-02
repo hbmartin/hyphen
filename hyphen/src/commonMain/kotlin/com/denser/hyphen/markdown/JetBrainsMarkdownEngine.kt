@@ -575,20 +575,25 @@ internal object JetBrainsMarkdownEngine {
         val end = node.endOffset
         val atxHeader = node.children.firstOrNull { it.type == MarkdownTokenTypes.ATX_HEADER } ?: return
 
-        var contentStart = atxHeader.endOffset
-        while (contentStart < end && isHeadingSepChar(ctx.rawText[contentStart])) {
-            contentStart++
+        var firstInk = atxHeader.endOffset
+        while (firstInk < end && isHeadingSepChar(ctx.rawText[firstInk])) {
+            firstInk++
         }
 
         var contentEnd = end
-        while (contentEnd > contentStart && isHeadingSepChar(ctx.rawText[contentEnd - 1])) {
+        while (contentEnd > firstInk && isHeadingSepChar(ctx.rawText[contentEnd - 1])) {
             contentEnd--
         }
 
-        if (contentStart >= contentEnd) {
+        if (firstInk >= contentEnd) {
             ctx.excludedTriggerRanges += start until end
             return
         }
+        // The marker is the hashes and the one space after them. More spaces than that are
+        // kept as text, like the spaces at the end of the line: a heading that starts with
+        // a space in the editor (one typed there, or left by Enter in the middle of a
+        // heading) is then the same heading when the file is opened again.
+        val contentStart = minOf(atxHeader.endOffset + 1, firstInk)
 
         val effectiveEnd = trimTrailingAtxHashes(ctx.rawText, contentStart, end)
 
@@ -622,7 +627,9 @@ internal object JetBrainsMarkdownEngine {
                 beforeHashes--
             }
             if (beforeHashes > contentStart) {
-                return beforeHashes
+                // One space belongs to the closing hashes; more than that is text, as at
+                // the start of the heading.
+                return pos - 1
             }
         }
         return lineEnd

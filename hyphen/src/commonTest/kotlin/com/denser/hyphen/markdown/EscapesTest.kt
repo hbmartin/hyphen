@@ -312,6 +312,97 @@ class EscapesTest {
         assertEquals(listOf(1, 2), found, "places 3..5 hold b, the backslash, and the star")
     }
 
+    // ---- an escaped marker next to a real one ----------------------------------------
+
+    private fun read(source: String): Pair<String, List<String>> {
+        val state = HyphenTextState(source)
+        return state.text to state.spans.filter { it.style != MarkupStyle.Escaped }
+            .map { "${it.style}@${it.start}..${it.end}" }.sorted()
+    }
+
+    @Test
+    fun aStyleClosesRightAfterItsOwnCharacterWrittenWithABackslash() {
+        assertEquals("a b* x" to listOf("Bold@2..4"), read("a **b\\*** x"))
+        assertEquals("a b* x" to listOf("Italic@2..4"), read("a *b\\** x"))
+        assertEquals("a b~ x" to listOf("Strikethrough@2..4"), read("a ~~b\\~~~ x"))
+        assertEquals("a b= x" to listOf("Highlight@2..4"), read("a ==b\\=== x"))
+        assertEquals("a b_ x" to listOf("Bold@2..4"), read("a __b\\___ x"))
+        assertEquals("a b_ x" to listOf("Italic@2..4"), read("a _b\\__ x"))
+        assertEquals("a b** x" to listOf("Bold@2..5"), read("a **b\\*\\*** x"))
+        assertEquals("a b* x" to listOf("Bold@2..4", "Italic@2..4"), read("a ***b\\**** x"))
+    }
+
+    @Test
+    fun itClosesAtTheEndOfTheTextAndBeforePunctuation() {
+        assertEquals("a b*" to listOf("Bold@2..4"), read("a **b\\***"))
+        assertEquals("(b*)" to listOf("Bold@1..3"), read("(**b\\***)"))
+        assertEquals("a b*." to listOf("Bold@2..4"), read("a **b\\***."))
+        assertEquals("b* c" to listOf("Bold@0..2", "Bold@3..4"), read("**b\\*** **c**"))
+    }
+
+    @Test
+    fun itDoesNotCloseBeforeALetter() {
+        // After punctuation and before a letter, a run of markers opens and does not close.
+        assertEquals("a **b***c" to emptyList(), read("a **b\\***c"))
+        assertEquals("a __b___c" to emptyList(), read("a __b\\___c"))
+        assertEquals("**a*b" to listOf("Bold@4..5"), read("**a\\***b**"))
+        assertEquals("*a*b" to listOf("Italic@3..4"), read("*a\\**b*"))
+    }
+
+    @Test
+    fun aStyleStillOpensRightAfterItsOwnCharacterWrittenWithABackslash() {
+        assertEquals("*b x" to listOf("Bold@1..2"), read("\\***b** x"))
+        assertEquals("**b" to listOf("Bold@2..3"), read("\\*\\***b**"))
+        assertEquals("_b x" to listOf("Bold@1..2"), read("\\___b__ x"))
+        assertEquals("b *c" to listOf("Bold@0..1", "Bold@3..4"), read("**b** \\***c**"))
+    }
+
+    @Test
+    fun anUnderscoreAfterALetterAndItsOwnEscapedCharacterFollowsTheWordRule() {
+        // `_` does not work inside a word. After `a\_` the run is at punctuation, so it opens.
+        assertEquals("a_b x" to listOf("Bold@2..3"), read("a\\___b__ x"))
+        assertEquals("a_b" to listOf("Bold@2..3"), read("a\\_**b**"))
+    }
+
+    @Test
+    fun aStyleAroundOnlyAnEscapedMarker() {
+        assertEquals("a * x" to listOf("Italic@2..3"), read("a *\\** x"))
+        assertEquals("a * x" to listOf("Bold@2..3"), read("a **\\*** x"))
+    }
+
+    @Test
+    fun aMarkerTypedAtTheEndOfStyledTextIsSavedWithABackslash() {
+        for ((source, typed, saved) in listOf(
+            Triple("a **b** x\n", "*", "a **b\\*** x\n"),
+            Triple("a *b* x\n", "*", "a *b\\** x\n"),
+            Triple("a ~~b~~ x\n", "~", "a ~~b\\~~~ x\n"),
+            Triple("a ==b== x\n", "=", "a ==b\\=== x\n"),
+            Triple("- **b**\n", "*", "- **b\\***\n"),
+        )) {
+            val state = edited(source, Edit.Insert(3, typed))
+            assertEquals(saved, state.toMarkdown(), source)
+            assertEquals(SaveCheck.Matches, state.checkSave(), source)
+            assertNull(EditorRules.checkScript(source, listOf(Edit.Insert(3, typed), Edit.Undo, Edit.Redo)), source)
+        }
+    }
+
+    @Test
+    fun twoStarsTypedAtTheEndOfBoldTextAreBothSaved() {
+        val state = edited("a **b** x\n", Edit.Insert(3, "*"), Edit.Insert(4, "*"))
+        assertEquals("a b** x\n", state.text)
+        assertEquals("a **b\\*\\*** x\n", state.toMarkdown())
+        assertEquals(SaveCheck.Matches, state.checkSave())
+    }
+
+    @Test
+    fun aStarAtTheEndOfBoldTextRightBeforeALetterCannotBeSavedAndIsReported() {
+        // `x**b\***y` is not bold to any reader: the closing stars stand between
+        // punctuation and a letter. The check before saving says so.
+        val state = edited("x**b**y\n", Edit.Insert(2, "*"))
+        assertEquals("xb*y\n", state.text)
+        assertTrue(state.checkSave() != SaveCheck.Matches)
+    }
+
     // ---- the file rules ------------------------------------------------------------------
 
     @Test

@@ -1,0 +1,12 @@
+{
+  "id": "fault-38-a-space-typed-before-the-closing-hashes-of-a-heading",
+  "foundBy": "a recorded case that changed when fault 37 was fixed",
+  "rule": "MatchesFreshLoad",
+  "kind": "styles",
+  "note": "A space typed at the end of a heading that is closed with hashes. `## a  ##` was read as `a`, so the heading was written without its closing hashes while the editor still held them. One space belongs to the closing hashes and more are text.",
+  "userReachable": "yes",
+  "source": "## a ##\n",
+  "script": [
+    "insert 1 \" \""
+  ]
+}

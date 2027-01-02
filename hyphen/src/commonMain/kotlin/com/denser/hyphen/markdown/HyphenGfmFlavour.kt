@@ -18,7 +18,9 @@ import org.intellij.markdown.parser.markerblocks.MarkerBlockProvider
 import org.intellij.markdown.parser.markerblocks.providers.CodeBlockProvider
 import org.intellij.markdown.parser.markerblocks.providers.SetextHeaderProvider
 import org.intellij.markdown.parser.sequentialparsers.EmphasisLikeParser
+import org.intellij.markdown.parser.sequentialparsers.DelimiterParser
 import org.intellij.markdown.parser.sequentialparsers.SequentialParser
+import org.intellij.markdown.parser.sequentialparsers.TokensCache
 import org.intellij.markdown.parser.sequentialparsers.SequentialParserManager
 import org.intellij.markdown.parser.sequentialparsers.impl.AutolinkParser
 import org.intellij.markdown.parser.sequentialparsers.impl.BacktickParser
@@ -45,11 +47,59 @@ internal class HyphenGfmFlavour : GFMFlavourDescriptor(
             ReferenceLinkParser(),
             AutolinkParser(listOf(MarkdownTokenTypes.AUTOLINK, GFMTokenTypes.GFM_AUTOLINK)),
             EmphasisLikeParser(
-                EmphStrongDelimiterParser(),
-                StrikeThroughDelimiterParser(),
-                HighlightDelimiterParser(),
+                ClosesAfterEscapedMarker(EmphStrongDelimiterParser()) { marker -> marker == '*' },
+                ClosesAfterEscapedMarker(StrikeThroughDelimiterParser()) { true },
+                ClosesAfterEscapedMarker(HighlightDelimiterParser()) { true },
             ),
         )
+    }
+
+    /**
+     * A delimiter parser with one rule of the library put right.
+     *
+     * The library does not let a run of markers close a style when the character before
+     * the run is the marker's own character. Markers that touch are one run, so that
+     * character can only be one written with a backslash, and it is text: `**b\***` is
+     * bold `b*`. The library read no bold in it at all, in a file and in what this editor
+     * saves for a star typed at the end of bold text. Once the library has looked at such
+     * a run, whether it opens and closes is worked out again by the rules of the
+     * specification.
+     *
+     * @param splitsWords True for a marker that also works inside a word (`*`, not `_`).
+     */
+    private class ClosesAfterEscapedMarker(
+        private val parser: DelimiterParser,
+        private val splitsWords: (marker: Char) -> Boolean,
+    ) : DelimiterParser() {
+        override fun scan(tokens: TokensCache, iterator: TokensCache.Iterator, delimiters: MutableList<Info>): Int {
+            val first = delimiters.size
+            val steps = parser.scan(tokens, iterator, delimiters)
+            if (steps == 0 || delimiters.size == first) return steps
+            val marker = getType(iterator)
+            // Only a run right after its own character, where that character is no marker.
+            if (iterator.charLookup(-1) != marker || iterator.rawLookup(-1) == iterator.type) return steps
+
+            var last = iterator
+            repeat(steps - 1) { last = last.advance() }
+            val leftFlanking = parser.isLeftFlankingRun(iterator, last)
+            val rightFlanking = !parser.isWhitespace(iterator, -1) &&
+                (!parser.isPunctuation(iterator, -1) || parser.isWhitespace(last, 1) || parser.isPunctuation(last, 1))
+            val splits = splitsWords(marker)
+            val canOpen = leftFlanking && (splits || !rightFlanking || parser.isPunctuation(iterator, -1))
+            val canClose = rightFlanking && (splits || !leftFlanking || parser.isPunctuation(last, 1))
+            for (index in first until delimiters.size) {
+                delimiters[index].canOpen = canOpen
+                delimiters[index].canClose = canClose
+            }
+            return steps
+        }
+
+        override fun process(
+            tokens: TokensCache,
+            iterator: TokensCache.Iterator,
+            delimiters: MutableList<Info>,
+            result: SequentialParser.ParsingResultBuilder,
+        ) = parser.process(tokens, iterator, delimiters, result)
     }
 
     private class HyphenMarkerProcessor(

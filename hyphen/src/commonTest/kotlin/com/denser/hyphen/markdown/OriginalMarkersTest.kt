@@ -4,9 +4,12 @@ import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.model.SpanOrigin
 import com.denser.hyphen.state.HyphenTextState
+import com.denser.hyphen.state.SaveCheck
 import com.denser.hyphen.state.SpanManager
 import com.denser.hyphen.testing.Edit
 import com.denser.hyphen.testing.EditorDriver
+import com.denser.hyphen.testing.EditorRules
+import com.denser.hyphen.testing.StyleName
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -78,6 +81,62 @@ class OriginalMarkersTest {
         "# foo ##################################\n##### foo ##\n",
         "### foo ###     \n",
     )
+
+    @Test
+    fun aHeadingsMarkerIsItsHashesAndOneSpace() {
+        fun heading(source: String) = HyphenTextState(source).let { state ->
+            val span = state.spans.single { it.style == MarkupStyle.H2 }
+            Triple(state.text, "${span.start}..${span.end}", span.origin)
+        }
+        assertEquals(Triple("a", "0..1", null), heading("## a"))
+        assertEquals(Triple("  a", "0..3", null), heading("##   a"), "spaces after the first are text")
+        assertEquals(Triple("a  ", "0..3", null), heading("## a  "))
+        assertEquals(Triple("\ta", "0..2", null), heading("## \ta"))
+        assertEquals(Triple(" a", "0..2", SpanOrigin("##\t", "")), heading("##\t a"))
+        assertEquals(Triple("a", "0..1", SpanOrigin("## ", " ##")), heading("## a ##"))
+        assertEquals(Triple("a  ", "0..3", SpanOrigin("## ", " ##")), heading("## a   ##"), "one space belongs to the closing hashes")
+        assertEquals(Triple("a", "0..1", SpanOrigin("## ", " ##  ")), heading("## a ##  "))
+        assertEquals(Triple(" a ", "0..3", SpanOrigin("## ", " #")), heading("##  a  #"))
+        assertEquals(Triple("-  a", "2..4", null), heading("- ##  a"), "in a list item, after the item's marker")
+    }
+
+    @Test
+    fun aSpaceTypedAtTheStartOfAHeadingIsThereWhenTheFileIsOpenedAgain() {
+        val driver = EditorDriver("## a\n")
+        driver.apply(Edit.Insert(0, " "))
+        assertEquals(" a\n", driver.state.text)
+        assertEquals("##  a\n", driver.state.toMarkdown())
+        assertEquals(" a\n", HyphenTextState(driver.state.toMarkdown()).text)
+        assertEquals(SaveCheck.Matches, driver.state.checkSave())
+    }
+
+    @Test
+    fun enterBeforeASpaceInAHeadingKeepsTheSpace() {
+        val driver = EditorDriver("## a b\n")
+        driver.apply(Edit.Enter(1))
+        assertEquals("a\n b\n", driver.state.text)
+        assertEquals("## a\n##  b\n", driver.state.toMarkdown())
+        assertEquals(SaveCheck.Matches, driver.state.checkSave())
+    }
+
+    @Test
+    fun aHeadingMadeOfAnIndentedLineKeepsItsSpaces() {
+        val driver = EditorDriver("    code\n\npara\n")
+        driver.apply(Edit.ToggleStyle(0, 8, StyleName.H2))
+        assertEquals("    code\n\npara\n", driver.state.text)
+        assertEquals("##     code\n\npara\n", driver.state.toMarkdown())
+        assertEquals(SaveCheck.Matches, driver.state.checkSave())
+    }
+
+    @Test
+    fun aSpaceTypedBeforeClosingHashesKeepsTheHashes() {
+        val driver = EditorDriver("## a ##\n")
+        driver.apply(Edit.Insert(1, " "))
+        assertEquals("a \n", driver.state.text)
+        assertEquals("## a  ##\n", driver.state.toMarkdown())
+        assertEquals(SaveCheck.Matches, driver.state.checkSave())
+        assertNull(EditorRules.checkScript("## a ##\n", listOf(Edit.Insert(1, " "), Edit.Undo, Edit.Redo)))
+    }
 
     @Test
     fun codeSpansKeepTheirBackticksAndPadding() = assertSavedAsWritten(

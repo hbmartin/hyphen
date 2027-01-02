@@ -6,7 +6,7 @@ flexmark-specs#1061	OpenSaveIdentical	Forced	different-meaning	7c79968282a7	todo
 markdown-rs-gfm-task-list-item#6	OpenSaveIdentical	Forced	same-meaning	ec401091c4a3	accepted	a block that mixes line endings is rewritten with the file's main one
 math-micromark-extension-math#12	OpenSaveIdentical	Forced	same-meaning	89d832126def	accepted	a block that mixes line endings is rewritten with the file's main one
 math-micromark-extension-math#44	OpenSaveIdentical	Forced	same-meaning	89d832126def	accepted	a block that mixes line endings is rewritten with the file's main one
-math-realworld#50	OpenSaveIdentical	Forced	different-meaning	a22010aec7a5	todo	math is read as emphasis until phase 4 keeps it as source
+math-realworld#50	OpenSaveIdentical	Forced	same-meaning	a22010aec7a5	todo	math is read as emphasis until phase 4 keeps it as source
 math-realworld#58	OpenSaveIdentical	Forced	same-meaning	87268c5adfc1	todo	math is read as emphasis until phase 4 keeps it as source
 mdast-util-to-markdown#62	OpenSaveIdentical	Forced	different-meaning	8952605aa166	todo	emphasis markers packed against each other; the save guard reports the block
 mdast-util-to-markdown#63	OpenSaveIdentical	Forced	different-meaning	a40b75aa3cd5	todo	emphasis markers packed against each other; the save guard reports the block
