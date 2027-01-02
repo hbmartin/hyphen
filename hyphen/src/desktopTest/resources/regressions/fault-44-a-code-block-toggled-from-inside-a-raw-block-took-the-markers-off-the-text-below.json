@@ -1,0 +1,13 @@
+{
+  "id": "fault-44-a-code-block-toggled-from-inside-a-raw-block-took-the-markers-off-the-text-below",
+  "foundBy": "a recorded editing case, looked at while front matter was added (batch 3, case 23)",
+  "rule": "ExpectedSave",
+  "kind": "save",
+  "note": "The code block button puts a fence line above and below the selected lines. When the first of them lands inside a raw block (an HTML block here; front matter and comments do the same), it is text of that block and the second one opens a fence that is never closed, so everything below is inside it. The styles of that text were kept on screen over raw text and its markers were not written back: `# h *i*` was saved as `# h i`. The text under such a fence is now written as its source, as it is when a fence is typed.",
+  "userReachable": "yes",
+  "source": "<div>\nx\n\ny\n\n# h *i*\n",
+  "expectedSave": "<div>\n```\nx\n\ny\n```\n\n# h *i*\n",
+  "script": [
+    "codeblock 6 10"
+  ]
+}

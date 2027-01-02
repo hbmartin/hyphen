@@ -19,6 +19,7 @@ import com.denser.hyphen.markdown.CodeFenceInfo
 import com.denser.hyphen.markdown.CodeFenceUtils
 import com.denser.hyphen.markdown.MarkdownProcessor
 import com.denser.hyphen.markdown.MarkdownSerializer
+import com.denser.hyphen.markdown.RawRegions
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.model.SpanInputDevice
@@ -80,11 +81,19 @@ class HyphenTextState internal constructor(
     /** Set when this state holds one section of a longer note: the format of the whole file. */
     private val sectionFormat: FileFormat?,
     parts: StateParts?,
+    startsNote: Boolean = true,
 ) {
     constructor(
         initialText: String = "",
         initialTriggerConfigs: List<TriggerConfig> = emptyList(),
     ) : this(initialText, initialTriggerConfigs, null, null)
+
+    /**
+     * Whether this text is the start of a note. Front matter is read only there: a section
+     * further down a long note that starts with `---` starts with a rule.
+     */
+    internal var startsNote: Boolean = startsNote
+        private set
 
     /**
      * The underlying [TextFieldState] driving the Compose text field.
@@ -404,7 +413,7 @@ class HyphenTextState internal constructor(
             ledger = parts.ledger
         } else {
             val normalizedInitial = normalizeSource(initialText)
-            val markdownResult = readMarkdown { readFile(normalizedInitial) }
+            val markdownResult = readMarkdown { readWholeFile(normalizedInitial) }
             if (markdownResult != null) {
                 textFieldState.edit {
                     replace(0, length, markdownResult.cleanText)
@@ -456,9 +465,87 @@ class HyphenTextState internal constructor(
         knownFormat = sectionFormat,
     )
 
-    /** Reads the text of a file, in which a backslash before a punctuation character is an escape. */
+    /**
+     * Says that this text now is, or no longer is, the start of its note, and reads it
+     * again when that can change what its first lines are.
+     */
+    internal fun setStartsNote(starts: Boolean) {
+        if (startsNote == starts) return
+        startsNote = starts
+        if (text.startsWith("---")) rereadBlocks()
+    }
+
+    /** Where the front matter among [spans] of the start of this text ends, or 0 when there is none. */
+    private fun frontMatterIn(spans: List<MarkupStyleRange>): Int {
+        if (!startsNote) return 0
+        for (span in spans) {
+            val raw = (span.style as? MarkupStyle.Passthrough)?.rawMarkdown ?: continue
+            if (span.start == 0 && raw.startsWith("---") && RawRegions.frontMatterEnd(raw) == raw.length) return span.end
+        }
+        return 0
+    }
+
+    /**
+     * The start of the second line, when the text shows a setting there that the file does
+     * not have; otherwise `null`.
+     *
+     * Front matter needs a setting on the line after its first `---`. `name: value` under a
+     * heading is `# name: value` in the file, and with its name in bold it is
+     * `**name**: value`. Neither is a setting, so a note that goes on to a line of `---`
+     * has no front matter. The text shows `name: value` for both.
+     */
+    private fun settingUnderAStyle(spans: List<MarkupStyleRange>, text: CharSequence): Int? {
+        if (!startsNote || text.length < 5 || text[0] != '-' || text[1] != '-' || text[2] != '-') return null
+        val lineStart = BlockStyleManager.lineEndAt(text, 0) + 1
+        if (lineStart >= text.length) return null
+        val colon = RawRegions.settingNameEnd(text, lineStart, BlockStyleManager.lineEndAt(text, lineStart))
+        if (colon == -1) return null
+        // A marker right after the colon is in the way as well: `name:** value**`.
+        return if (spans.any { hasMarkers(it.style) && it.start <= colon + 1 && it.end > lineStart }) lineStart else null
+    }
+
+    /**
+     * Reads the text again when a change of styles alone made front matter of its first
+     * lines, or unmade it: bold taken off the name of the first setting, or a heading put
+     * on its line. Typing reads the text again by itself.
+     */
+    private fun settleFrontMatter() {
+        if (!startsNote) return
+        val current = textFieldState.text
+        if (current.length < 7 || current[0] != '-' || current[1] != '-' || current[2] != '-') return
+        val has = frontMatterIn(_spans)
+        val shown = if (settingUnderAStyle(_spans, current) != null) 0 else RawRegions.frontMatterEnd(current).coerceAtLeast(0)
+        if (has == shown) return
+        rereadWholeText(_spans.toList(), selection.start, triggerConfigs, swallowedAsSource = true)
+    }
+
+    /**
+     * True when the text has a `%%` in it that starts a comment as soon as another `%%`
+     * follows it. A section of a longer note that has one cannot stand alone once a
+     * section after it has a `%%` too.
+     */
+    internal fun hasAnOpenComment(): Boolean {
+        val current = text
+        if (current.indexOf("%%") == -1) return false
+        return MarkdownProcessor.hasOpenComment(current, shieldFor(_spans, current).ofThisText())
+    }
+
+    /** True when the text has a `%%` in it, which can close a comment that a section before it opens. */
+    internal fun holdsACommentMark(): Boolean = textFieldState.text.indexOf("%%") != -1
+
+    /** [this] for a reading of the whole text of this state. */
+    private fun MarkdownProcessor.Escapes.ofThisText(): MarkdownProcessor.Escapes = if (startsNote) atNoteStart() else this
+
+    /**
+     * Reads part of a file, in which a backslash before a punctuation character is an
+     * escape: a block or a paragraph that was written to see how it reads.
+     */
     private fun readFile(normalized: String): MarkdownProcessor.ProcessResult? =
         MarkdownProcessor.process(normalized, 0, triggerConfigs, escapes = MarkdownProcessor.Escapes.FromFile)
+
+    /** Reads the whole text of a file. */
+    private fun readWholeFile(normalized: String): MarkdownProcessor.ProcessResult? =
+        MarkdownProcessor.process(normalized, 0, triggerConfigs, escapes = MarkdownProcessor.Escapes.FromFile.ofThisText())
 
     /**
      * How the editor's own [text] is read when [spans] are its styles. Three kinds of
@@ -503,6 +590,7 @@ class HyphenTextState internal constructor(
                 }
             }
         }
+        settingUnderAStyle(spans, text)?.let(::add)
         // A `$` right after a hidden character starts no math: in the file that character
         // is punctuation, or a marker stands between the two.
         val hidden = count
@@ -1035,7 +1123,7 @@ class HyphenTextState internal constructor(
         val wasRaw = rawStretchesAfterChange(safeSpans, changeOrigin, rawLengthDifference, newText.length)
         val markdownResult = readMarkdown {
             MarkdownProcessor.processIncremental(
-                newText, cursorPosition, triggerConfigs, parseRange, shield.readingSource(wasRaw),
+                newText, cursorPosition, triggerConfigs, parseRange, shield.readingSource(wasRaw).ofThisText(),
             )
         }
         var updatedSpans: List<MarkupStyleRange>
@@ -1353,6 +1441,8 @@ class HyphenTextState internal constructor(
         start: Int,
         end: Int,
     ): List<MarkupStyleRange> {
+        // Front matter is raw, and read as such only at the start of the note.
+        val start = maxOf(start, frontMatterIn(spans))
         if (start >= end || !mayHoldAnAddress(current, start, end)) return spans
         val inside = spansInside(spans, start, end) ?: return spans
         val run = current.substring(start, end)
@@ -1477,13 +1567,16 @@ class HyphenTextState internal constructor(
      * when the text is read again a heading looks like a line of the paragraph around it,
      * and source that Enter cut in two, `[^` at the end of one line and `1]` on the next,
      * can be read as one raw stretch across both. In the file the two lines are blocks of
-     * their own. A code fence typed above a heading takes in the whole of it and stays.
+     * their own. A code fence typed above a heading takes in the whole of it and stays,
+     * and so does a comment: `%%` and the next `%%` are one, whatever lies between them.
      */
     private fun withoutRawAcrossHeadingEdges(spans: List<MarkupStyleRange>, text: CharSequence): List<MarkupStyleRange> {
         val headings = spans.filter { it.style in StyleSets.allHeadings }
         if (headings.isEmpty()) return spans
         return spans.filterNot { raw ->
             raw.style is MarkupStyle.Passthrough && raw.end <= text.length &&
+                // A comment is found before the blocks are, and goes across them.
+                !RawRegions.isComment(raw.style.rawMarkdown) &&
                 // A line end as the last character is the end of the block, not a crossing.
                 containsChar(text, '\n', raw.start, raw.end - 1) &&
                 headings.any { it.start < raw.end && it.end > raw.start && (it.start < raw.start || it.end > raw.end) }
@@ -1564,9 +1657,13 @@ class HyphenTextState internal constructor(
             val text = buffer.asCharSequence()
             if (block.end > text.length) continue
             val insideALine = !containsChar(text, '\n', block.start, block.end)
+            val isComment = RawRegions.isComment((block.style as MarkupStyle.Passthrough).rawMarkdown)
             val inner = current.filter { span ->
                 span !== block && hasMarkers(span.style) && span.start < block.end && span.end > block.start &&
-                    !(insideALine && span.start <= block.start && span.end >= block.end)
+                    !(insideALine && span.start <= block.start && span.end >= block.end) &&
+                    // The hashes of a heading stand where its line starts. A comment that
+                    // starts on the line leaves them, and the heading, alone.
+                    !(span.style in StyleSets.allHeadings && (span.start < block.start || (span.start == block.start && isComment)))
             }
             if (inner.isEmpty()) continue
 
@@ -1599,9 +1696,15 @@ class HyphenTextState internal constructor(
             current = current.flatMap { span ->
                 when {
                     span === block -> listOf(span.copy(end = span.end + delta))
+                    // A heading is its whole line or nothing: once its hashes are text
+                    // of the block, what is left of the line after the block is none.
                     inner.any { it === span } ->
-                        SpanManager.subtractRange(span, block.start, block.end)
-                            .map { it.copy(start = moved(it.start), end = moved(it.end)) }
+                        if (span.style in StyleSets.allHeadings) {
+                            emptyList()
+                        } else {
+                            SpanManager.subtractRange(span, block.start, block.end)
+                                .map { it.copy(start = moved(it.start), end = moved(it.end)) }
+                        }
                     else -> listOf(span.copy(start = moved(span.start), end = moved(span.end)))
                 }
             }
@@ -1635,7 +1738,7 @@ class HyphenTextState internal constructor(
     ): List<MarkupStyleRange> {
         val text = buffer.asCharSequence().toString()
         val result = readMarkdown {
-            MarkdownProcessor.process(text, buffer.selection.start, emptyList(), escapes = shieldFor(spans, text))
+            MarkdownProcessor.process(text, buffer.selection.start, emptyList(), escapes = shieldFor(spans, text).ofThisText())
         } ?: return spans
         val mapper = if (result.rawDeletions.isEmpty()) null else MarkdownProcessor.DeletionMapper(result.rawDeletions)
         val cleanLength = result.cleanText.length
@@ -1728,6 +1831,7 @@ class HyphenTextState internal constructor(
             applyInlineStyleInternal(style)
         }
 
+        if (applied) settleFrontMatter()
         selectionManager.clear()
         return applied
     }
@@ -1809,6 +1913,7 @@ class HyphenTextState internal constructor(
 
         val cleared = SpanManager.consolidateSpans(withAddressesLeftBare(updatedSpans, selStart, selEnd))
         replaceSpans(withAddressesAsAFileHasThem(cleared, text, selStart, selEnd, everyParagraph = true))
+        settleFrontMatter()
         clearPendingOverrides()
         selectionManager.clear()
     }
@@ -1843,6 +1948,8 @@ class HyphenTextState internal constructor(
         from: Int,
         to: Int,
     ): List<MarkupStyleRange> {
+        // Front matter is raw, and read as such only at the start of the note.
+        val start = maxOf(start, frontMatterIn(spans))
         if (start >= end) return spans
         val run = current.substring(start, end)
         if (!mayHoldAnAddress(run, 0, run.length)) return spans
@@ -1926,6 +2033,7 @@ class HyphenTextState internal constructor(
         saveSnapshot(force = true)
         val remaining = _spans.toMutableList().apply { removeAt(index) }
         replaceSpans(SpanManager.consolidateSpans(remaining))
+        settleFrontMatter()
         if (activeLinkForEditing == span) activeLinkForEditing = null
         if (activeSpanInteraction?.span == span) dismissSpanInteraction()
         selectionManager.clear()
@@ -2169,8 +2277,10 @@ class HyphenTextState internal constructor(
         return maxRun
     }
 
+    // The fence lines can land where they are no fence: in front matter, or in a comment.
+    // Then the block that does open takes in text below it, which keeps its markers.
     private fun reparseAfterCodeFenceToggle(baseSpans: List<MarkupStyleRange>, cursor: Int) =
-        rereadWholeText(baseSpans, cursor, triggerConfigs)
+        rereadWholeText(baseSpans, cursor, triggerConfigs, swallowedAsSource = true)
 
     /**
      * Reads the whole text again after a change to its blocks, and takes over what the
@@ -2190,7 +2300,7 @@ class HyphenTextState internal constructor(
     ) {
         val currentText = text
         val result = readMarkdown {
-            MarkdownProcessor.process(currentText, cursor, triggers, escapes = shieldFor(baseSpans, currentText))
+            MarkdownProcessor.process(currentText, cursor, triggers, escapes = shieldFor(baseSpans, currentText).ofThisText())
         }
         if (result == null) {
             replaceSpans(SpanManager.consolidateSpans(withoutBlocks(baseSpans)))
@@ -2259,8 +2369,21 @@ class HyphenTextState internal constructor(
             }
         }
         val merged = SpanManager.consolidateSpans(SpanManager.mergeSpans(keptBase, result.newSpans, textAfter))
-        val settled = withoutRawAcrossHeadingEdges(SpanManager.refreshRawBlocks(merged, textAfter), textAfter)
+        val withoutCrossings = withoutRawAcrossHeadingEdges(SpanManager.refreshRawBlocks(merged, textAfter), textAfter)
+        val settled = if (swallowedAsSource) withoutCrossings else withoutHeadingsInsideComments(withoutCrossings)
         return withAddressesAsAFileHasThem(settled, textAfter, 0, textAfter.length)
+    }
+
+    /**
+     * [spans] without the headings on lines that start inside a comment. The hashes of
+     * such a heading would be text of the comment, and the line no heading.
+     */
+    private fun withoutHeadingsInsideComments(spans: List<MarkupStyleRange>): List<MarkupStyleRange> {
+        val comments = spans.filter { RawRegions.isComment((it.style as? MarkupStyle.Passthrough)?.rawMarkdown ?: return@filter false) }
+        if (comments.isEmpty()) return spans
+        return spans.filterNot { heading ->
+            heading.style in StyleSets.allHeadings && comments.any { heading.start > it.start && heading.start < it.end }
+        }
     }
 
     private fun replaceSpanInternal(
@@ -2545,17 +2668,26 @@ class HyphenTextState internal constructor(
         val current = textFieldState.text.toString()
         val exportSpans = exportSpans()
         val written = HashMap<WrittenRunKey, String>()
-        val result = ledger.write(current, exportSpans, rewriteAll, onPiece) { start, end ->
+        val result = ledger.write(current, exportSpans, rewriteAll, onPiece) write@{ start, end ->
             val inside = ArrayList<MarkupStyleRange>()
             for (span in exportSpans) {
                 val from = maxOf(span.start, start)
                 val to = minOf(span.end, end)
                 if (from < to) inside.add(span.copy(start = from - start, end = to - start))
             }
-            val key = WrittenRunKey(current.substring(start, end), inside)
+            // Front matter is read only at the start of a note, and a block that is
+            // written is read on its own. So it is written as it is, which is all there
+            // is to do for a raw block, and the rest of the block after it.
+            val frontMatter = if (start == 0) frontMatterIn(inside) else 0
+            if (frontMatter >= end - start) return@write current.substring(start, end)
+            val rest = if (frontMatter == 0) inside else inside.mapNotNull { span ->
+                val from = maxOf(span.start, frontMatter)
+                if (from < span.end) span.copy(start = from - frontMatter, end = span.end - frontMatter) else null
+            }
+            val key = WrittenRunKey(current.substring(start + frontMatter, end), rest)
             val run = writtenRuns[key] ?: writeRun(key.text, key.spans)
             written[key] = run
-            run
+            if (frontMatter == 0) run else current.substring(start, start + frontMatter) + run
         }
         if (!rewriteAll) writtenRuns = written
         return result
@@ -2780,7 +2912,7 @@ class HyphenTextState internal constructor(
     fun setMarkdown(markdown: String) {
         val normalized = normalizeSource(markdown)
         parseFailure = null
-        val markdownResult = readMarkdown { readFile(normalized) }
+        val markdownResult = readMarkdown { readWholeFile(normalized) }
         applyLoadedMarkdown(markdown, normalized, markdownResult)
     }
 
@@ -2804,7 +2936,7 @@ class HyphenTextState internal constructor(
         var failure: Exception? = null
         val markdownResult = withContext(Dispatchers.Default) {
             try {
-                readFile(normalized)
+                readWholeFile(normalized)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {

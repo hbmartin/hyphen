@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import com.denser.hyphen.markdown.RawRegions
 import com.denser.hyphen.markdown.isHorizontalRule
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
@@ -38,6 +39,18 @@ enum class PassthroughKind {
     HorizontalRule,
     HtmlBlock,
     ReferenceLink,
+
+    /** The settings between two lines of `---` at the start of a note. */
+    FrontMatter,
+
+    /** `[[Page]]` or `[[Page|shown text]]`. */
+    WikiLink,
+
+    /** `![[picture.png]]` or `![[Another note]]`. */
+    Embed,
+
+    /** The text between two `%%`. */
+    Comment,
     Other,
 }
 
@@ -382,6 +395,10 @@ internal fun createSpanScope(
 internal fun classifyPassthrough(rawMarkdown: String): PassthroughKind {
     val trimmed = rawMarkdown.trimStart()
     return when {
+        RawRegions.isComment(rawMarkdown) -> PassthroughKind.Comment
+        rawMarkdown.startsWith("![[") && rawMarkdown.endsWith("]]") -> PassthroughKind.Embed
+        rawMarkdown.startsWith("[[") && rawMarkdown.endsWith("]]") && !rawMarkdown.contains('\n') -> PassthroughKind.WikiLink
+        rawMarkdown.startsWith("---") && RawRegions.frontMatterEnd(rawMarkdown) == rawMarkdown.length -> PassthroughKind.FrontMatter
         trimmed.startsWith("```") || trimmed.startsWith("~~~") -> PassthroughKind.CodeFence
         trimmed.startsWith("|") -> PassthroughKind.Table
         trimmed.startsWith("[![") -> PassthroughKind.BadgeLink

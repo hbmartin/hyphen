@@ -56,6 +56,7 @@ An edit can take the ground from under a cut:
 - The empty line before the cut is deleted, so two paragraphs become one.
 - A list grows across it.
 - Three backticks are typed above it, and a code block now runs to the end of the note.
+- `%%` is typed, and a comment now runs to the next `%%`, which may be sections away. Typed further down, the same two characters close a comment that a `%%` above had left open.
 
 What comes after the cut then reads differently, exactly as it would in one long text. `HyphenDocument` joins the sections the cut no longer separates. A section that has grown to twice the section size is cut again. Joined and cut sections get new state objects; `structureVersion` goes up so that a screen knows to read `sectionCount` and `section(i)` again.
 
@@ -70,6 +71,8 @@ There are two ways to make an edit, and the difference matters:
 `apply` runs its block a second time after a join, on another state, and after a join with the section before it with another offset: the `shift` argument is how far the section's text has moved and has to be added to every offset the block uses.
 
 `settle` is the one a screen calls after each change a field reports. Reading the joined text again is a load, so it can differ from typing in one field in the ways a load differs: for example a marker typed a moment ago is now read as a style. Text that a newly opened code block takes in keeps its markers, as it does in one field.
+
+Front matter is read only in the first section. A section further down that starts with `---` starts with a rule, as it does in the whole note. When the first section is joined or cut, whichever section stands first afterwards is the one that reads it.
 
 `caretMovedTo(index)` tells the note that the caret is now in another section. The section it left forgets a style that was switched on for the next character. One field does the same when its caret moves. `apply` calls it itself; a screen calls it when the focus moves between fields.
 

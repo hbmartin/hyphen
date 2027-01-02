@@ -184,6 +184,35 @@ class ScreenshotTest {
         largeHeight = 520,
     )
 
+    @Test
+    fun rawPieces() = pictures(
+        name = "raw-pieces",
+        markdown = """
+            ---
+            title: A note
+            tags: [a_b, c*d*e]
+            # no heading
+            ---
+
+            # Notes on [[Some_page|a page]]
+
+            See [[other_page]] and **[[a third]]**, and ![[picture.png|100]].
+
+            Shown %%hidden *here*%% and shown *again*.
+
+            %%
+            A comment of several lines
+            # with no heading in it
+            %%
+
+            A #tag and a ^block-id are text.
+        """.trimIndent() + "\n",
+        height = 500,
+        rightToLeft = "---\ntitle: x\n---\n\nשלום [[my_page]] %%a *b*%% *עולם*\n",
+        rightToLeftHeight = 140,
+        largeHeight = 1480,
+    )
+
     // ---- the comparison itself --------------------------------------------------------
 
     private fun image(width: Int, height: Int, value: (Int, Int) -> Int) =

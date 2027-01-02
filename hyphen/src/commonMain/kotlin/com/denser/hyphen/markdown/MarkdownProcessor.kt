@@ -60,7 +60,12 @@ internal object MarkdownProcessor {
         val shielded: IntArray,
         /** Stretches in which a backslash is an escape, as start and end pairs in rising order. */
         val source: IntArray = NO_PLACES,
+        /** True when the text that is read starts a note, so that front matter may open it. */
+        val opensNote: Boolean = false,
     ) {
+        /** The same for text that starts a note. */
+        fun atNoteStart(): Escapes = if (opensNote) this else Escapes(read, shielded, source, opensNote = true)
+
         /** True when a backslash at [place] is an escape. */
         fun readsAt(place: Int): Boolean {
             if (read) return true
@@ -91,7 +96,10 @@ internal object MarkdownProcessor {
 
         /** The same for the part of the text from [start] to [end], counted from [start]. */
         fun within(start: Int, end: Int): Escapes {
-            if (shielded.isEmpty() && source.isEmpty()) return this
+            val opens = opensNote && start == 0
+            if (shielded.isEmpty() && source.isEmpty()) {
+                return if (opens == opensNote) this else Escapes(read, shielded, source, opens)
+            }
             var count = 0
             for (place in shielded) if (place in start until end) count++
             val local = if (count == 0) NO_PLACES else IntArray(count)
@@ -109,13 +117,13 @@ internal object MarkdownProcessor {
                 }
                 i += 2
             }
-            if (count == 0 && stretches.isEmpty()) return if (read) FromFile else None
-            return Escapes(read, local, if (stretches.isEmpty()) NO_PLACES else stretches.toIntArray())
+            if (count == 0 && stretches.isEmpty() && !opens) return if (read) FromFile else None
+            return Escapes(read, local, if (stretches.isEmpty()) NO_PLACES else stretches.toIntArray(), opens)
         }
 
         /** The same, with a backslash also read as an escape in [stretches] (start and end pairs). */
         fun readingSource(stretches: IntArray): Escapes =
-            if (stretches.isEmpty() || read) this else Escapes(read, shielded, stretches)
+            if (stretches.isEmpty() || read) this else Escapes(read, shielded, stretches, opensNote)
 
         companion object {
             private val NO_PLACES = IntArray(0)
@@ -131,7 +139,7 @@ internal object MarkdownProcessor {
         c in '!'..'/' || c in ':'..'@' || c in '['..'`' || c in '{'..'~'
 
     /** Where [text] can be cut between two top-level blocks, found without reading the text inside them. */
-    fun cutPlaces(text: String): List<Int> = JetBrainsMarkdownEngine.cutPlaces(text)
+    fun cutPlaces(text: String, opensNote: Boolean = true): List<Int> = JetBrainsMarkdownEngine.cutPlaces(text, opensNote)
 
     fun process(
         rawText: String,
@@ -143,6 +151,14 @@ internal object MarkdownProcessor {
         beforeRead?.invoke(rawText)
         return JetBrainsMarkdownEngine.process(rawText, cursorPosition, triggerConfigs, parseRange, escapes)
     }
+
+    /**
+     * True when [text] has a `%%` in it that starts a comment as soon as another `%%`
+     * follows it. A section of a longer note that has one cannot stand alone once a
+     * section after it has a `%%` too.
+     */
+    internal fun hasOpenComment(text: String, escapes: Escapes = Escapes.FromFile): Boolean =
+        JetBrainsMarkdownEngine.hasOpenComment(text, escapes)
 
     fun processIncremental(
         rawText: CharSequence,
@@ -206,8 +222,9 @@ internal object MarkdownProcessor {
 }
 
 internal fun isHorizontalRule(rawMarkdown: String): Boolean {
-    val line = rawMarkdown.trimStart().lineSequence().firstOrNull()?.trim().orEmpty()
-    if (line.length < 3) return false
+    // A rule is one line. Front matter starts with such a line and is none.
+    val line = rawMarkdown.trim()
+    if (line.length < 3 || line.indexOf('\n') != -1) return false
     val marker = line.firstOrNull { it == '-' || it == '*' || it == '_' } ?: return false
     var count = 0
     for (ch in line) {

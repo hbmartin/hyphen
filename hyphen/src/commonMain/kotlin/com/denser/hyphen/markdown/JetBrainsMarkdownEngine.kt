@@ -126,7 +126,12 @@ internal object JetBrainsMarkdownEngine {
         // The parser reads a copy in which the characters that came from escapes are
         // replaced by one that no rule reads as a marker. Everything else, and so every
         // piece of text that is kept, is taken from [rawText].
-        val normalizedInput = shielded(normalizeMarkdownInput(rawText), escapes.shielded)
+        val shieldedInput = shielded(normalizeMarkdownInput(rawText), escapes.shielded)
+        // Front matter, wiki-links and comments are no Markdown: the parser reads a copy
+        // in which they are text without a marker in it.
+        val rawPieces = rawPiecesIn(shieldedInput, escapes)
+        val rawRegions = rawPieces.regions
+        val normalizedInput = masked(shieldedInput, rawRegions, rawPieces.frontMatter)
         val root = parser.buildMarkdownTreeFromString(normalizedInput as CharSequence)
 
         val mentionSchemes = triggerConfigs.map { it.scheme }.toHashSet()
@@ -148,6 +153,7 @@ internal object JetBrainsMarkdownEngine {
 
         walkTopLevelBlocks(root, ctx)
         linkEmailAddresses(ctx)
+        takeRawRegions(ctx, rawRegions)
 
         if (triggerConfigs.isNotEmpty()) {
             TriggerMentionScanner.scan(
@@ -282,9 +288,17 @@ internal object JetBrainsMarkdownEngine {
      * on its own it would go on to the end of the text, so the text after such a block is
      * not offered as a place to cut.
      */
-    fun cutPlaces(text: String): List<Int> {
+    fun cutPlaces(text: String, opensNote: Boolean = true): List<Int> {
         if (text.isEmpty()) return emptyList()
-        val root = parser.parse(MarkdownElementTypes.MARKDOWN_FILE, normalizeMarkdownInput(text), parseInlines = false)
+        val normalized = normalizeMarkdownInput(text)
+        val pieces = rawPiecesIn(
+            normalized,
+            if (opensNote) MarkdownProcessor.Escapes.FromFile.atNoteStart() else MarkdownProcessor.Escapes.FromFile,
+        )
+        val regions = pieces.regions
+        val root = parser.parse(
+            MarkdownElementTypes.MARKDOWN_FILE, masked(normalized, regions, pieces.frontMatter), parseInlines = false,
+        )
         val places = ArrayList<Int>()
         var previous: ASTNode? = null
         for (child in root.children) {
@@ -292,7 +306,9 @@ internal object JetBrainsMarkdownEngine {
             if (type == MarkdownTokenTypes.EOL || type == MarkdownTokenTypes.WHITE_SPACE) continue
             if (child.startOffset >= child.endOffset) continue
             val before = previous
-            if (before != null && !endsInOpenBlock(before, text)) places.add(child.startOffset)
+            if (before != null && !endsInOpenBlock(before, text) && !RawRegions.holdsInside(regions, child.startOffset)) {
+                places.add(child.startOffset)
+            }
             previous = child
         }
         return places
@@ -505,6 +521,162 @@ internal object JetBrainsMarkdownEngine {
 
     /** Stands in for an escaped character while the editor's own text is read: a letter to every rule. */
     private const val SHIELD = '\uE000'
+
+    /**
+     * Stands in for the first and the last character of a raw piece while the text around
+     * it is read: punctuation that is no marker, as the brackets of `[[Page]]` and the
+     * percent signs of a comment are. Bold that ends right before a wiki-link ends there.
+     */
+    private const val PIECE_EDGE = ','
+
+    /**
+     * @property regions The raw pieces as start and end pairs in rising order.
+     * @property frontMatter Whether the first of them is front matter.
+     * @property openComment Whether a `%%` is left with no other after it.
+     */
+    private class RawPieces(val regions: IntArray, val frontMatter: Boolean, val openComment: Boolean)
+
+    private val NO_PIECES = RawPieces(IntArray(0), frontMatter = false, openComment = false)
+
+    private val NO_REGIONS = IntArray(0)
+
+    /** After this many comments of several lines, the blocks are not read again for the next one. */
+    private const val MAX_BLOCK_READINGS = 16
+
+    /** The pieces of [text] that are no Markdown and are kept as written (see [RawRegions]). */
+    private fun rawPiecesIn(text: String, escapes: MarkdownProcessor.Escapes): RawPieces {
+        val frontMatter = if (escapes.opensNote) RawRegions.frontMatterEnd(text) else -1
+        val others = RawRegions.mayHoldOne(text)
+        if (frontMatter == -1 && !others) return NO_PIECES
+        val found = ArrayList<Int>()
+        var from = 0
+        var current = text
+        var open = false
+        if (frontMatter != -1) {
+            found.add(0)
+            found.add(frontMatter)
+            from = frontMatter
+            if (others) current = masked(text, intArrayOf(0, frontMatter), frontMatter = true)
+        }
+        if (others) {
+            var readings = 0
+            while (true) {
+                val code = if (RawRegions.mayHoldCodeBlocks(current)) codeBlocksOf(current) else NO_REGIONS
+                val before = found.size
+                val stopped = RawRegions.scan(current, from, code, escapes::readsAt, found, stopAfterLines = readings < MAX_BLOCK_READINGS)
+                if (stopped < 0) {
+                    open = stopped == RawRegions.DONE_OPEN
+                    break
+                }
+                current = masked(current, IntArray(found.size - before) { found[before + it] }, frontMatter = false)
+                from = stopped
+                readings++
+            }
+        }
+        return RawPieces(found.toIntArray(), frontMatter != -1, open)
+    }
+
+    /**
+     * True when [text] has a `%%` in it that starts a comment as soon as another `%%`
+     * follows it: text added after [text] could close it.
+     */
+    fun hasOpenComment(text: String, escapes: MarkdownProcessor.Escapes): Boolean {
+        if (text.indexOf("%%") == -1) return false
+        return rawPiecesIn(shielded(normalizeMarkdownInput(text), escapes.shielded), escapes).openComment
+    }
+
+    /** The code blocks of [text], fenced and indented, as start and end pairs in rising order. */
+    private fun codeBlocksOf(text: String): IntArray {
+        val root = parser.parse(MarkdownElementTypes.MARKDOWN_FILE, text, parseInlines = false)
+        val blocks = ArrayList<Int>()
+        val pending = ArrayDeque<ASTNode>()
+        pending.addLast(root)
+        while (pending.isNotEmpty()) {
+            val node = pending.removeLast()
+            val type = node.type
+            if (type == MarkdownElementTypes.CODE_FENCE || type == MarkdownElementTypes.CODE_BLOCK) {
+                blocks.add(node.startOffset)
+                blocks.add(node.endOffset)
+                continue
+            }
+            if (type == MarkdownElementTypes.MARKDOWN_FILE || type == MarkdownElementTypes.BLOCK_QUOTE ||
+                type == MarkdownElementTypes.UNORDERED_LIST || type == MarkdownElementTypes.ORDERED_LIST ||
+                type == MarkdownElementTypes.LIST_ITEM
+            ) {
+                // Last first, so that the blocks come off the stack in the order of the text.
+                val children = node.children
+                for (index in children.indices.reversed()) pending.addLast(children[index])
+            }
+        }
+        return blocks.toIntArray()
+    }
+
+    /**
+     * [text] as the parser is to read it around [regions]: nothing inside a region is a
+     * marker, its two ends are punctuation, and front matter is a block of its own.
+     *
+     * Front matter is given to the parser as a code fence, which is the block that ends
+     * where it is told to and lets the line after it start a block of its own.
+     */
+    private fun masked(text: String, regions: IntArray, frontMatter: Boolean): String {
+        if (regions.isEmpty()) return text
+        val chars = text.toCharArray()
+        var i = 0
+        if (frontMatter) {
+            val end = regions[1].coerceAtMost(chars.size)
+            var firstEnd = 0
+            while (firstEnd < end && chars[firstEnd] != '\n') firstEnd++
+            var lastStart = end
+            while (lastStart > 0 && chars[lastStart - 1] != '\n') lastStart--
+            for (place in firstEnd until lastStart) if (chars[place] != '\n') chars[place] = SHIELD
+            for (place in 0 until 3) {
+                chars[place] = '`'
+                chars[lastStart + place] = '`'
+            }
+            i = 2
+        }
+        while (i < regions.size) {
+            val start = regions[i]
+            val end = regions[i + 1].coerceAtMost(chars.size)
+            for (place in start until end) if (chars[place] != '\n') chars[place] = SHIELD
+            if (end - start >= 2) {
+                chars[start] = PIECE_EDGE
+                chars[end - 1] = PIECE_EDGE
+            }
+            i += 2
+        }
+        return chars.concatToString()
+    }
+
+    /**
+     * Makes each of [regions] a raw block, and drops what reading made of the text inside
+     * it. A raw block the parser found that holds a region keeps it; one that only
+     * overlaps it is joined with it.
+     */
+    private fun takeRawRegions(ctx: WalkContext, regions: IntArray) {
+        var i = 0
+        while (i < regions.size) {
+            var start = regions[i]
+            var end = regions[i + 1]
+            i += 2
+            if (ctx.rawSpans.any { it.style is MarkupStyle.Passthrough && it.start <= start && it.end >= end }) continue
+            for (span in ctx.rawSpans) {
+                if (span.style is MarkupStyle.Passthrough && span.start < end && span.end > start) {
+                    start = minOf(start, span.start)
+                    end = maxOf(end, span.end)
+                }
+            }
+            // What lies inside it. A style over exactly the region is one around it: the
+            // heading of `# [[Page]]`, the bold of `**[[Page]]**`.
+            ctx.rawSpans.removeAll {
+                it.start >= start && it.end <= end &&
+                    (it.style is MarkupStyle.Passthrough || it.start != start || it.end != end)
+            }
+            ctx.deletions.removeAll { it.first >= start && it.last < end }
+            ctx.rawSpans += MarkupStyleRange(MarkupStyle.Passthrough(ctx.rawText.substring(start, end)), start, end)
+            ctx.excludedTriggerRanges += start until end
+        }
+    }
 
     private fun emitPassthrough(ctx: WalkContext, start: Int, end: Int) {
         if (start >= end) return

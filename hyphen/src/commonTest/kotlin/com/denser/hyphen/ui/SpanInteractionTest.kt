@@ -292,6 +292,14 @@ class SpanInteractionTest {
         assertEquals(PassthroughKind.HtmlBlock, classifyPassthrough("<div>hi</div>"))
         assertEquals(PassthroughKind.ReferenceLink, classifyPassthrough("[ref]: https://example.com"))
         assertEquals(PassthroughKind.Other, classifyPassthrough("something else"))
+        assertEquals(PassthroughKind.HorizontalRule, classifyPassthrough("---\n"))
+        assertEquals(PassthroughKind.FrontMatter, classifyPassthrough("---\ntitle: x\n---"))
+        assertEquals(PassthroughKind.FrontMatter, classifyPassthrough("---\n---"))
+        assertEquals(PassthroughKind.Other, classifyPassthrough("---\nnot a setting\n---"), "no rule and no front matter")
+        assertEquals(PassthroughKind.WikiLink, classifyPassthrough("[[Page|shown]]"))
+        assertEquals(PassthroughKind.Embed, classifyPassthrough("![[picture.png|100]]"))
+        assertEquals(PassthroughKind.Comment, classifyPassthrough("%%a\n```\nb%%"))
+        assertEquals(PassthroughKind.Image, classifyPassthrough("![[a]](b)"), "an image whose text is in brackets")
 
         val state = HyphenTextState("![Logo](https://example.com/logo.png)")
         val passthroughSpan = state.spans.first { it.style is MarkupStyle.Passthrough }

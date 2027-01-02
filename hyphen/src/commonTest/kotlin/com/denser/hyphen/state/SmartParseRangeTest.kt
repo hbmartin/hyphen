@@ -90,6 +90,31 @@ class SmartParseRangeTest {
     }
 
     @Test
+    fun aLineWithACommentMarkReadsEverything() {
+        // A comment ends at the next `%%`, on whatever line that is.
+        val text = "a %%b\n\nc\n\nd %% e"
+        assertNull(afterTyping(text, 5, "x"))
+        assertNull(afterDeleting(text, 3, 4), "the line had the mark before the key")
+        assertNull(afterTyping("a %b\n\nc", 3, "%"), "the line has the mark after the key")
+        assertEquals(7..8, afterTyping(text, 8, "x"), "no mark on the line: the line alone")
+        assertEquals(0..4, afterTyping("a %b\n\nc", 4, "x"), "one percent sign is no mark")
+    }
+
+    @Test
+    fun aLineThatDecidesFrontMatterReadsEverything() {
+        val text = "---\ntitle: x\nmore\n---\nbody\n"
+        assertNull(afterTyping(text, 3, " "), "the first line")
+        assertNull(afterTyping(text, 9, "s"), "the line of the first setting")
+        assertNull(afterTyping(text, 21, " "), "the closing line")
+        assertNull(afterDeleting(text, 20, 21), "a line that was the closing line")
+        assertNull(afterTyping("---\ntitle: x\n--\nbody\n", 15, "-"), "a line that is the closing line now")
+        assertNull(afterDeleting(text, 0, 1), "the first line, which had the dashes before the key")
+        assertNull(afterTyping("--\ntitle: x\n---\n", 2, "-"), "the first line, which has the dashes now")
+        // A note that starts with no dashes has no front matter to make or unmake.
+        assertEquals(5..13, afterTyping("text\ntitle: x\n\nbody\n", 10, "s"))
+    }
+
+    @Test
     fun aDeletedCharacterReadsItsLine() {
         assertEquals(3 until 4, afterDeleting("ab\ncd\nef", 3, 4))
     }

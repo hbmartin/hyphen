@@ -38,6 +38,98 @@ class HyphenDocumentTest {
         assertNull(document.brokenInvariant())
     }
 
+    // ---- front matter and comments ------------------------------------------------------
+
+    private fun HyphenDocument.rawOf(index: Int): List<String> =
+        section(index).spans.sortedBy { it.start }.mapNotNull { (it.style as? MarkupStyle.Passthrough)?.rawMarkdown }
+
+    @Test
+    fun frontMatterIsReadOnlyInTheFirstSection() {
+        val source = "---\ntitle: x\n---\n\npara\n\n---\nname: v\n---\n\nlast\n"
+        val document = document(source)
+
+        assertEquals(listOf("---\ntitle: x\n---\n\n", "para\n\n", "---\nname: v\n---\n\n", "last\n"), document.sectionsAsSaved())
+        assertEquals(listOf("---\ntitle: x\n---"), document.rawOf(0))
+        // Further down, `---` is a rule, and a line above one is a heading.
+        assertEquals(listOf("---", "---"), document.rawOf(2))
+        assertEquals(source, document.toMarkdown())
+        assertValid(document)
+    }
+
+    @Test
+    fun aSectionThatComesToStandFirstReadsItsFrontMatter() {
+        val document = document("a\n\n---\ntitle: x\n---\n\nlast\n")
+        assertEquals(listOf("a\n\n", "---\ntitle: x\n---\n\n", "last\n"), document.sectionsAsSaved())
+        assertEquals(listOf("---", "---"), document.rawOf(1))
+
+        // The first paragraph and its empty line are deleted: the note starts with `---` now.
+        document.edit(0) { Edit.Delete(0, 3) }
+
+        assertEquals("---\ntitle: x\n---\n\nlast\n", document.toMarkdown())
+        assertEquals(listOf("---\ntitle: x\n---"), document.rawOf(0))
+        assertValid(document)
+        val whole = HyphenTextState("a\n\n---\ntitle: x\n---\n\nlast\n")
+        EditorDriver(whole).apply(Edit.Delete(0, 3))
+        assertEquals(whole.toMarkdown(), document.toMarkdown())
+    }
+
+    @Test
+    fun aCommentIsNeverCutInTwo() {
+        val source = "one\n\n%%two\n\nthree\n\nfour%%\n\nfive\n"
+        val document = document(source)
+        assertEquals(listOf("one\n\n", "%%two\n\nthree\n\nfour%%\n\n", "five\n"), document.sectionsAsSaved())
+        assertEquals(listOf("%%two\n\nthree\n\nfour%%"), document.rawOf(1))
+        assertEquals(source, document.toMarkdown())
+        assertValid(document)
+    }
+
+    @Test
+    fun aCommentOpenedInOneSectionTakesInTheSectionsUpToTheOneThatClosesIt() {
+        val source = "one *a*\n\ntwo **b**\n\nthree %%c%% d\n\nfour\n"
+        val document = document(source)
+        assertEquals(4, document.sectionCount)
+
+        document.edit(0) { Edit.Insert(0, "%%") }
+
+        assertEquals(listOf("%%one *a*\n\ntwo **b**\n\nthree %%c%% d\n\n", "four\n"), document.sectionsAsSaved())
+        assertEquals(listOf("%%one *a*\n\ntwo **b**\n\nthree %%"), document.rawOf(0))
+        assertValid(document)
+        val whole = HyphenTextState(source)
+        EditorDriver(whole).apply(Edit.Insert(0, "%%"))
+        assertEquals(whole.toMarkdown(), document.toMarkdown())
+
+        // Taken back, the note is in its four sections again.
+        document.undo()
+        assertEquals(source, document.toMarkdown())
+        assertEquals(4, document.sectionCount)
+        assertValid(document)
+    }
+
+    @Test
+    fun percentSignsTypedFurtherDownCloseACommentLeftOpenAbove() {
+        val source = "one %% *a*\n\ntwo **b**\n\nthree\n\nfour\n"
+        val document = document(source)
+        assertEquals(4, document.sectionCount)
+        assertEquals(emptyList(), document.rawOf(0))
+
+        document.edit(2) { Edit.Insert(it + 5, "%%") }
+
+        assertEquals(listOf("one %% *a*\n\ntwo **b**\n\nthree%%\n\n", "four\n"), document.sectionsAsSaved())
+        assertEquals(listOf("%% *a*\n\ntwo **b**\n\nthree%%"), document.rawOf(0))
+        assertValid(document)
+        val whole = HyphenTextState(source)
+        EditorDriver(whole).apply(Edit.Insert(22, "%%"))
+        assertEquals(whole.toMarkdown(), document.toMarkdown())
+    }
+
+    @Test
+    fun percentSignsWithNoneAfterThemLeaveTheSectionsAsTheyAre() {
+        val document = document("one\n\ntwo\n\nthree\n")
+        document.edit(1) { Edit.Insert(it, "%%") }
+        assertEquals(listOf("one\n\n", "%%two\n\n", "three\n"), document.sectionsAsSaved())
+        assertValid(document)
+    }
+
     // ---- reading ------------------------------------------------------------------------
 
     @Test

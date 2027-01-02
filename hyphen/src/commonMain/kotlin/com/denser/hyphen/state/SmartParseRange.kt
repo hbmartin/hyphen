@@ -1,5 +1,6 @@
 package com.denser.hyphen.state
 
+import com.denser.hyphen.markdown.RawRegions
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.model.StyleSets
@@ -64,6 +65,14 @@ internal object SmartParseRange {
         // own, and below `> -x one` it is a line of that quote's paragraph.
         val listItemChanged = isListItem(trimmedNew) != isListItem(trimmedPrev)
 
+        // A comment starts at `%%` and ends at the next one, on whatever line that is.
+        if (editedLine.contains("%%") || prevLine.contains("%%")) return null
+        // Front matter is the first lines of a note up to a line of `---` or `...`. Which
+        // lines those are is read from the start of the text.
+        if (mayChangeFrontMatter(newText, lineStart, editedLine) || mayChangeFrontMatter(previousText, prevLineStart, prevLine)) {
+            return null
+        }
+
         // Math may start on one line and end on another: `$$` above a formula and below it.
         val mayTouchMath = editedLine.contains('$') || prevLine.contains('$')
 
@@ -104,6 +113,19 @@ internal object SmartParseRange {
         if (rawCrossesTheLine) return null
 
         return lineStart until safeLineEnd
+    }
+
+    /**
+     * True when a change to [line], which starts at [lineStart] of [text], may make front
+     * matter of the start of [text] or unmake it: the text starts with `---`, and the
+     * line is one of the three that decide it. Those are the first line, the line after
+     * it, which has to be a setting, and a line of `---` that closes it.
+     */
+    private fun mayChangeFrontMatter(text: CharSequence, lineStart: Int, line: String): Boolean {
+        if (text.length < 3 || text[0] != '-' || text[1] != '-' || text[2] != '-') return false
+        if (lineStart == 0) return true
+        if (RawRegions.isClosingLine(line, 0, line.trimEnd().length)) return true
+        return lineStart == BlockStyleManager.lineEndAt(text, 0) + 1
     }
 
     /** True when [line], or what follows its quote markers, starts with a list marker. */
