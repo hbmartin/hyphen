@@ -285,6 +285,9 @@ class HyphenDocument(
                 join(at - 1, at, at, steps)
                 at--
             }
+            // Every round but the last joins at least two sections into one, so there are
+            // never more rounds than there were sections to begin with.
+            val mostRounds = sections.size
             var rounds = 0
             while (true) {
                 val state = stateOf(sections[at])
@@ -299,7 +302,7 @@ class HyphenDocument(
                 val brokenBefore = at > 0 && !isSeam(sections[at - 1], sections[at])
                 val brokenAfter = !open && at < sections.lastIndex && !isSeam(sections[at], sections[at + 1])
                 if (!open && !brokenBefore && !brokenAfter && commentFrom == at && commentTo == at) break
-                if (rounds++ > sections.size) break
+                if (rounds++ > mostRounds) break
 
                 state.restore(before)
                 state.pendingOverrides = styles
@@ -347,8 +350,9 @@ class HyphenDocument(
     fun settle(index: Int): Int {
         val steps = ArrayList<Step>()
         var at = index.coerceIn(0, sections.lastIndex)
+        val mostRounds = sections.size + 1
         var rounds = 0
-        while (rounds++ <= sections.size + 1) {
+        while (rounds++ <= mostRounds) {
             val state = sections[at].state ?: break
             val open = at < sections.lastIndex && state.endsInAnOpenBlock()
             val commentFrom = commentOpenedBefore(at)

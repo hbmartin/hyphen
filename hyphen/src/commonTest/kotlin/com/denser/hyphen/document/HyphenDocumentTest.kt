@@ -5,7 +5,9 @@ import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.state.HyphenTextState
 import com.denser.hyphen.state.SaveCheck
 import com.denser.hyphen.testing.Edit
+import com.denser.hyphen.testing.EditScript
 import com.denser.hyphen.testing.EditorDriver
+import com.denser.hyphen.testing.SectionModel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -120,6 +122,59 @@ class HyphenDocumentTest {
         val whole = HyphenTextState(source)
         EditorDriver(whole).apply(Edit.Insert(22, "%%"))
         assertEquals(whole.toMarkdown(), document.toMarkdown())
+    }
+
+    @Test
+    fun aCommentThatLosesItsEndTakesInEverySectionAfterItThatHasPercentSigns() {
+        // Each section has a closed comment. With the first one's end broken, its `%%`
+        // pairs with the next one, and so on down the note: every section is part of it.
+        val source = "%%a%%\n\nb %%c%% d\n\ne %%f%% g\n\nh %%i%% j\n\nk %%l%% m\n\nn %%o%% p\n\nlast\n"
+        val document = document(source)
+        assertEquals(7, document.sectionCount)
+
+        document.edit(0) { Edit.Insert(4, "x") }
+
+        val whole = HyphenTextState(source)
+        EditorDriver(whole).apply(Edit.Insert(4, "x"))
+        assertEquals(whole.toMarkdown(), document.toMarkdown())
+        assertEquals(
+            listOf("%%a%x%\n\nb %%c%% d\n\ne %%f%% g\n\nh %%i%% j\n\nk %%l%% m\n\nn %%o%% p\n\n", "last\n"),
+            document.sectionsAsSaved(),
+        )
+        assertEquals(whole.spans.map { it.toString() }.sorted(), document.section(0).spans.map { it.toString() }.sorted())
+        assertValid(document)
+        assertNull(SectionModel.firstDifference(source, listOf(Edit.Insert(4, "x")), sectionSize = 1))
+
+        document.undo()
+        assertEquals(source, document.toMarkdown())
+        assertEquals(7, document.sectionCount)
+        assertValid(document)
+    }
+
+    @Test
+    fun aCommentThatLosesItsEndInAFieldOfItsOwnTakesInEverySectionToo() {
+        val source = "%%a%%\n\n" + (1..11).joinToString("") { "b$it %%c%% d\n\n" } + "last\n"
+        val document = document(source)
+        assertEquals(13, document.sectionCount)
+        val whole = HyphenTextState(source)
+
+        document.section(0).typeOver(4, 4, "x")
+        whole.typeOver(4, 4, "x")
+        assertEquals(0, document.settle(0))
+
+        assertEquals(whole.toMarkdown(), document.toMarkdown())
+        assertEquals(2, document.sectionCount)
+        assertEquals(whole.spans.map { it.toString() }.sorted(), document.section(0).spans.map { it.toString() }.sorted())
+        assertValid(document)
+    }
+
+    @Test
+    fun commentsAroundCodeBlocksAreTheSameInSections() {
+        // Found by the fuzz target for notes in sections, 13 minutes into a run.
+        val source = "%%x%%\n\n> %%x%%\n> %%x%%\n\n> %%x%%\n> %%x%%\n\n> %%x%%\n> %%x%%\n\n> %%x%%\n> %%x%%\n"
+        val script = listOf("codeblock 4095 4095", "codeblock 4095 4095", "codeblock 4083 813", "insert 202 \"a\"")
+            .map(EditScript::decode)
+        assertNull(SectionModel.firstDifference(source, script, sectionSize = 1))
     }
 
     @Test
