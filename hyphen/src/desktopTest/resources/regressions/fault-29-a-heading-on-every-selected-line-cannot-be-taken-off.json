@@ -1,0 +1,13 @@
+{
+  "id": "fault-29-a-heading-on-every-selected-line-cannot-be-taken-off",
+  "foundBy": "review of pull request 2, checked by hand",
+  "rule": "ExpectedSave",
+  "kind": "styles",
+  "note": "Two lines that are both headings are selected and the heading is toggled. Each line holds a heading of its own, and the toggle asked whether one heading covers the whole selection. None does, so it added the heading again and nothing changed: the headings could only be taken off a line at a time.",
+  "userReachable": "yes",
+  "source": "# one\n# two\nthree\n",
+  "expectedSave": "one\ntwo\nthree\n",
+  "script": [
+    "style 0 7 H1"
+  ]
+}

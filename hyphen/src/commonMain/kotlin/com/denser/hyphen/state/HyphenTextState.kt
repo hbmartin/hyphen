@@ -2423,6 +2423,24 @@ class HyphenTextState internal constructor(
      * screen is always what a save can write. A paragraph that already could not be
      * written is left to [checkSave].
      */
+    /** True when every line of [start]..[end] that can hold a heading holds [style]. */
+    private fun isHeadingOnEveryLine(style: MarkupStyle, start: Int, end: Int): Boolean {
+        val shown = text
+        var lineStart = BlockStyleManager.lineStartAt(shown, start)
+        var lines = 0
+        while (true) {
+            val lineEnd = BlockStyleManager.lineEndAt(shown, lineStart)
+            if (lineStart < lineEnd && !isBlankLine(shown, lineStart, lineEnd)) {
+                val from = minOf(headingStartOfLine(shown, lineStart, _spans), lineEnd)
+                if (_spans.none { it.style == style && it.start <= from && it.end >= lineEnd }) return false
+                lines++
+            }
+            if (lineEnd >= end || lineEnd >= shown.length) break
+            lineStart = lineEnd + 1
+        }
+        return lines > 0
+    }
+
     private fun applyInlineStyleInternal(style: MarkupStyle): Boolean {
         val isHeading = style in StyleSets.allHeadings
 
@@ -2451,11 +2469,19 @@ class HyphenTextState internal constructor(
             return true
         }
 
-        val adding = _spans.none { it.style == style && it.start <= selStart && it.end >= selEnd }
-        var newSpans = SpanManager.toggleStyle(_spans, style, selStart, selEnd)
+        // Every line holds a heading of its own, so no one heading covers a selection of
+        // several lines. Where each of them has this heading, the toggle takes it off.
+        val onEveryLine = isHeading && isHeadingOnEveryLine(style, selStart, selEnd)
+        val adding = !onEveryLine && _spans.none { it.style == style && it.start <= selStart && it.end >= selEnd }
+        var newSpans = if (onEveryLine) {
+            _spans.flatMap { if (it.style == style) SpanManager.subtractRange(it, selStart, selEnd) else listOf(it) }
+        } else {
+            SpanManager.toggleStyle(_spans, style, selStart, selEnd)
+        }
         if (adding) newSpans = keepOutOfRawBlocks(newSpans, style, selStart, selEnd)
 
-        val hasHeadingSpan = _spans.any { it.style == style && it.start <= selStart && it.end >= selEnd }
+        val hasHeadingSpan = onEveryLine ||
+            _spans.any { it.style == style && it.start <= selStart && it.end >= selEnd }
         if (isHeading && !hasHeadingSpan) {
             val otherHeadings = StyleSets.allHeadings.filter { it != style }.toHashSet()
 

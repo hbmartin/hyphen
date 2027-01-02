@@ -377,7 +377,7 @@ class HyphenDocument(
         state.pendingOverrides = pendingStyles
         adopt(merged, state)
         replace(from, members.size, listOf(merged))
-        steps.add(Restructured(members, listOf(merged)))
+        steps.add(Restructured(members, listOf(merged), members.getOrElse(caretOwner - from) { members[0] }, merged))
     }
 
     /** Cuts section [index] when it has grown past twice the size. Returns the part with the caret. */
@@ -404,7 +404,8 @@ class HyphenDocument(
             val caret = parts.selection.start
             val holdsCaret = caret >= pieceStart && (caret < end || end == parts.text.length)
             val selection = if (holdsCaret) {
-                TextRange(caret - pieceStart, (parts.selection.end - pieceStart).coerceIn(caret - pieceStart, end - pieceStart))
+                // The other end is kept on its own side: a selection made backwards stays one.
+                TextRange(caret - pieceStart, (parts.selection.end - pieceStart).coerceIn(0, end - pieceStart))
             } else {
                 TextRange(0)
             }
@@ -433,7 +434,7 @@ class HyphenDocument(
         if (pieces.isEmpty()) return index
         close(parts.text.length, rest)
         replace(index, 1, pieces)
-        steps.add(Restructured(listOf(section), pieces))
+        steps.add(Restructured(listOf(section), pieces, section, pieces[caretPiece]))
         return index + caretPiece
     }
 
@@ -447,7 +448,17 @@ class HyphenDocument(
 
     private sealed class Step
     private class Edited(val section: Section, val before: HyphenSnapshot) : Step()
-    private class Restructured(val removed: List<Section>, val added: List<Section>) : Step()
+
+    /**
+     * Sections [removed] gave way to [added]. The caret was in [removedOwner] before and in
+     * [addedOwner] after, so that taking the step back puts it where it was.
+     */
+    private class Restructured(
+        val removed: List<Section>,
+        val added: List<Section>,
+        val removedOwner: Section,
+        val addedOwner: Section,
+    ) : Step()
 
     private val undoSteps = ArrayList<List<Step>>()
     private val redoSteps = ArrayList<List<Step>>()
@@ -554,8 +565,8 @@ class HyphenDocument(
                         val at = sections.indexOfFirst { it === step.added.first() }
                         if (at != -1) {
                             replace(at, step.added.size, step.removed)
-                            inverse.add(Restructured(step.added, step.removed))
-                            if (touched == null || step.added.any { it === touched }) touched = step.removed.first()
+                            inverse.add(Restructured(step.added, step.removed, step.addedOwner, step.removedOwner))
+                            if (touched == null || step.added.any { it === touched }) touched = step.removedOwner
                         }
                     }
                 }

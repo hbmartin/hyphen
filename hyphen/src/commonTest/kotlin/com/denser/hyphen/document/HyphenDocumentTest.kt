@@ -137,6 +137,64 @@ class HyphenDocumentTest {
     }
 
     @Test
+    fun undoOfAJoinPutsTheCaretBackInTheSectionItWasIn() {
+        val document = document()
+        // As the field leaves it before Backspace at the start of the last section.
+        document.section(3).textFieldState.edit { selection = TextRange(0) }
+        document.section(2).textFieldState.edit { selection = TextRange(2) }
+
+        document.edit(3, joinPrevious = true) { Edit.Backspace(it) }
+        assertEquals(3, document.sectionCount)
+
+        // The caret was at the start of "last", not in the list above it.
+        assertEquals(SectionCaret(3, 0), document.undo())
+        assertEquals(4, document.sectionCount)
+        assertEquals(note, document.toMarkdown())
+
+        // Made again, it is where the Backspace left it: after "- b", in the joined section.
+        assertEquals(SectionCaret(2, 8), document.redo())
+        assertEquals("- a\n- b\nlast\n", document.section(2).text)
+    }
+
+    @Test
+    fun undoAndRedoOfACutPutTheCaretInThePieceThatHoldsIt() {
+        val document = document("one\n\ntwo\n", size = 6)
+
+        assertEquals(SectionCaret(1, 13), document.edit(0) { Edit.Insert(3, " and more\n\nnew paragraph") })
+        assertEquals(3, document.sectionCount)
+
+        assertEquals(SectionCaret(0, 3), document.undo())
+        assertEquals(1, document.sectionCount)
+
+        // Made again the note is cut again, and the caret is after "new paragraph".
+        assertEquals(SectionCaret(1, 13), document.redo())
+        assertEquals(listOf("one and more\n\n", "new paragraph\n\n", "two\n"), document.sectionsAsSaved())
+    }
+
+    @Test
+    fun aSelectionMadeBackwardsIsKeptWhenItsSectionIsCut() {
+        for ((selection, expected) in listOf(
+            TextRange(3, 1) to TextRange(3, 1),
+            TextRange(1, 3) to TextRange(1, 3),
+            // The other end is past the piece: it stops at the end of the piece.
+            TextRange(2, 30) to TextRange(2, 14),
+        )) {
+            val document = document("one\n\ntwo\n", size = 6)
+
+            val caret = document.apply(0) { state, _ ->
+                state.textFieldState.edit {
+                    replace(3, 3, " and more\n\nnew paragraph")
+                    this.selection = selection
+                }
+            }
+
+            assertEquals(3, document.sectionCount, "$selection")
+            assertEquals(0, caret.section, "$selection")
+            assertEquals(expected, document.section(0).selection, "$selection")
+        }
+    }
+
+    @Test
     fun anEditThatTakesAwayTheEmptyLineJoinsTheTwoSections() {
         val document = document()
 

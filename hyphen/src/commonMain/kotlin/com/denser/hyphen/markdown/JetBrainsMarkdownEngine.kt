@@ -751,6 +751,7 @@ internal object JetBrainsMarkdownEngine {
                     lineEnd = firstLineEnd,
                     allowOrdered = parentType == MarkdownElementTypes.ORDERED_LIST,
                     allowBullet = parentType == MarkdownElementTypes.UNORDERED_LIST,
+                    escapes = ctx.escapes,
                 )?.let { ctx.rawSpans += it }
             }
         }
@@ -769,14 +770,14 @@ internal object JetBrainsMarkdownEngine {
             val lineEnd = if (nextNl == -1 || nextNl > blockEnd) blockEnd else nextNl
 
             val indentLen = BlockStyleManager.leadingIndentLength(ctx.rawText, lineStart, lineEnd)
-            // A character that came from an escape (`\*` in the file) is text, not a marker.
-            if (indentLen >= 4 && !ctx.escapes.isShielded(lineStart + indentLen)) {
+            if (indentLen >= 4) {
                 matchListLineSpan(
                     rawText = ctx.rawText,
                     lineStart = lineStart,
                     lineEnd = lineEnd,
                     allowOrdered = true,
                     allowBullet = true,
+                    escapes = ctx.escapes,
                 )?.let { ctx.rawSpans += it }
             }
 
@@ -791,17 +792,24 @@ internal object JetBrainsMarkdownEngine {
         lineEnd: Int,
         allowOrdered: Boolean,
         allowBullet: Boolean,
+        escapes: MarkdownProcessor.Escapes,
     ): MarkupStyleRange? {
         val indentLen = BlockStyleManager.leadingIndentLength(rawText, lineStart, lineEnd)
-        val unindented = rawText.substring(lineStart + indentLen, lineEnd)
+        val from = lineStart + indentLen
+        val unindented = rawText.substring(from, lineEnd)
+        // The marker is looked for in the text on screen, where the backslash of an escape
+        // is gone. A character that came from an escape (`1\.`, `\-` or `- \[ ]` in the
+        // file) is text, so a marker that holds one is no marker.
+        fun written(prefixLength: Int): Boolean =
+            prefixLength > 0 && (from until from + prefixLength).none { escapes.isShielded(it) }
         return when {
-            BlockStyleManager.matchCheckboxUncheckedPrefixLength(unindented) > 0 ->
-                MarkupStyleRange(MarkupStyle.CheckboxUnchecked, lineStart + indentLen, lineEnd)
-            BlockStyleManager.matchCheckboxCheckedPrefixLength(unindented) > 0 ->
-                MarkupStyleRange(MarkupStyle.CheckboxChecked, lineStart + indentLen, lineEnd)
-            allowOrdered && BlockStyleManager.matchOrderedPrefixLength(unindented) > 0 ->
+            written(BlockStyleManager.matchCheckboxUncheckedPrefixLength(unindented)) ->
+                MarkupStyleRange(MarkupStyle.CheckboxUnchecked, from, lineEnd)
+            written(BlockStyleManager.matchCheckboxCheckedPrefixLength(unindented)) ->
+                MarkupStyleRange(MarkupStyle.CheckboxChecked, from, lineEnd)
+            allowOrdered && written(BlockStyleManager.matchOrderedPrefixLength(unindented)) ->
                 MarkupStyleRange(MarkupStyle.OrderedList, lineStart, lineEnd)
-            allowBullet && BlockStyleManager.matchBulletPrefixLength(unindented) > 0 ->
+            allowBullet && written(BlockStyleManager.matchBulletPrefixLength(unindented)) ->
                 MarkupStyleRange(MarkupStyle.BulletList, lineStart, lineEnd)
             else -> null
         }

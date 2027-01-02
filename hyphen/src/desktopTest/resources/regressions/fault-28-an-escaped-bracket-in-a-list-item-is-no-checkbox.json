@@ -1,0 +1,12 @@
+{
+  "id": "fault-28-an-escaped-bracket-in-a-list-item-is-no-checkbox",
+  "foundBy": "found while fixing fault 28",
+  "rule": "MatchesFreshLoad",
+  "kind": "styles",
+  "note": "The same check one step on: `- \\[ ] milk` is a bullet item whose text starts with a bracket. The marker of the item is real, so the editor looked for a checkbox after it in the text on screen, where the backslash is gone.",
+  "userReachable": "yes",
+  "source": "- \\[ ] milk\n",
+  "script": [
+    "insert 10 \"x\""
+  ]
+}
