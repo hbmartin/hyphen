@@ -147,6 +147,8 @@ internal class HyphenOutputTransformation(
                     horizontalPadding = pill.horizontalPadding,
                     verticalPadding = pill.verticalPadding,
                     fullParagraph = false,
+                    borderColor = pill.borderColor,
+                    borderWidth = pill.borderWidth,
                 )
             }
         }
@@ -175,7 +177,7 @@ internal class HyphenOutputTransformation(
                     applySyntaxHighlights(span.start, rawMarkdown, info, textLen, visualIndex, highlighter, activeHighlightKeys)
                 }
             }
-            if (!singleLine && cfg.code.blockBackground != Color.Transparent) {
+            if (!singleLine && cfg.code.hasCard) {
                 codeCardPainters += RoundedCornerSpanPainter(
                     range = TextRange(visualStart, visualEnd),
                     backgroundColor = cfg.code.blockBackground,
@@ -183,6 +185,8 @@ internal class HyphenOutputTransformation(
                     horizontalPadding = CodeCardHorizontalPadding,
                     verticalPadding = CodeCardVerticalPadding,
                     fullParagraph = true,
+                    borderColor = cfg.code.blockBorderColor,
+                    borderWidth = cfg.code.blockBorderWidth,
                 )
             }
         }

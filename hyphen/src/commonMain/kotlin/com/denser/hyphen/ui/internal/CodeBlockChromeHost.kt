@@ -184,7 +184,7 @@ internal fun SubcomposeMeasureScope.subcomposeCodeBlockChrome(
     if (!hasAnySlot) return emptyList()
 
     val gapPx = 4.dp.roundToPx()
-    val hasCard = codeStyle.blockBackground != Color.Transparent
+    val hasCard = codeStyle.hasCard
     val cardHPadPx = if (hasCard) CodeCardHorizontalPadding.roundToPx() else 0
     val cardVPadPx = if (hasCard) CodeCardVerticalPadding.roundToPx() else 0
     var placed: MutableList<PlacedCodeSlot>? = null

@@ -36,6 +36,10 @@ annotation class HyphenStylesDsl
  * @property cornerRadius Corner radius in text units.
  * @property horizontalPadding Extra horizontal outset beyond the span glyphs.
  * @property verticalPadding Extra vertical outset beyond the line box.
+ * @property borderColor Colour of a line drawn around the pill; unspecified draws none. With a
+ *   transparent [backgroundColor] the pill is an outline only, which suits a screen that shows
+ *   no grey.
+ * @property borderWidth Width of that line.
  */
 @Immutable
 data class PillStyle(
@@ -43,6 +47,8 @@ data class PillStyle(
     val cornerRadius: TextUnit = 4.sp,
     val horizontalPadding: TextUnit = 1.5.sp,
     val verticalPadding: TextUnit = 1.sp,
+    val borderColor: Color = Color.Unspecified,
+    val borderWidth: Dp = 1.dp,
 )
 
 /**
@@ -81,6 +87,10 @@ data class OrderedListStyle(
  * @property scale Scale multiplier applied to the checkbox widget relative to the editor font size.
  * @property content Optional custom composable replacing the default Material 3 checkbox inside
  *   the scroll-safe tap target.
+ * @property pressIndicator Whether a press on the default checkbox is shown by a circle that
+ *   fades in and out. Turn it off where every frame of an animation is a visible refresh, as
+ *   on e-ink: nothing is animated then, and a press changes the screen once, when the box
+ *   changes. With [content] supplied no circle is drawn, and nothing is animated either.
  */
 @Immutable
 data class CheckboxStyle(
@@ -89,7 +99,20 @@ data class CheckboxStyle(
     val colors: CheckboxColors? = null,
     val scale: Float = 0.85f,
     val content: (@Composable (checked: Boolean, enabled: Boolean) -> Unit)? = null,
-)
+    val pressIndicator: Boolean = true,
+) {
+    companion object {
+        /**
+         * A checkbox drawn as a square outline, with a tick when checked, in one [color]. It has
+         * no fill, no ripple and no animation: a press changes the screen once.
+         */
+        fun plain(color: Color = Color.Black): CheckboxStyle = CheckboxStyle(
+            scale = 1f,
+            content = { checked, enabled -> PlainCheckbox(checked, enabled, color) },
+            pressIndicator = false,
+        )
+    }
+}
 
 /**
  * Visual styles for inline Markdown formatting.
@@ -153,6 +176,9 @@ data class CodeChipStyle(
  * @property blockBackground Rounded card fill drawn behind fenced code blocks in multiline mode;
  *   set to [Color.Transparent] to disable the card background.
  * @property blockCornerRadius Corner radius of the fenced code card.
+ * @property blockBorderColor Colour of a line drawn around the fenced code card; unspecified
+ *   draws none. A card may have a border, a fill or both.
+ * @property blockBorderWidth Width of that line.
  * @property fenceMarkerColor Color used for revealed opening/closing fence lines (```` ```lang ```` / ```` ``` ````)
  *   and as the fallback content color for default header/footer chips.
  * @property showLanguagePicker Shows the default end-edge language picker and enables hiding closed fence
@@ -176,7 +202,14 @@ data class CodeStyles(
     val languages: List<String> = HyphenStyleConfig.DefaultCodeLanguages,
     val chipStyle: CodeChipStyle = CodeChipStyle(),
     val highlighter: CodeHighlighter? = null,
-)
+    val blockBorderColor: Color = Color.Unspecified,
+    val blockBorderWidth: Dp = 1.dp,
+) {
+    /** True when a fenced code block stands on a card: one with a fill, a border or both. */
+    internal val hasCard: Boolean
+        get() = blockBackground != Color.Transparent ||
+            (blockBorderColor != Color.Unspecified && blockBorderColor != Color.Transparent)
+}
 
 /**
  * Visual configuration for blockquotes.
@@ -515,6 +548,57 @@ data class HyphenStyleConfig(
         /** Returns the default dark-mode [HyphenStyleConfig] with optional DSL [overrides]. */
         fun dark(overrides: (HyphenStyleConfigBuilder.() -> Unit)? = null): HyphenStyleConfig =
             fromColors(HyphenThemeColors.Dark, overrides)
+
+        /**
+         * Styles for a screen that shows black and white only and is slow to change, such as
+         * e-ink, with optional DSL [overrides].
+         *
+         * Nothing depends on colour or on grey: links are underlined, inline code and highlighted
+         * text have an outline, a fenced code block has a border, a quote has a bar, a struck
+         * task keeps the text colour, and a checkbox is a drawn square without animation. Code
+         * blocks have no language picker and no copy button, so their fence lines are shown.
+         *
+         * Use it with `cursorBlink = false` on the editor and a text style in [ink]. Every colour
+         * here is [ink]; the page behind is the app's to draw.
+         */
+        fun eink(
+            ink: Color = Color.Black,
+            overrides: (HyphenStyleConfigBuilder.() -> Unit)? = null,
+        ): HyphenStyleConfig {
+            fun heading(size: TextUnit) = SpanStyle(fontSize = size, fontWeight = FontWeight.Bold)
+            val outline = PillStyle(backgroundColor = Color.Transparent, borderColor = ink, borderWidth = 1.dp)
+            val base = HyphenStyleConfig(
+                inline = InlineStyles(
+                    strikethrough = SpanStyle(textDecoration = TextDecoration.LineThrough),
+                    highlightPill = outline.copy(cornerRadius = 0.sp, borderWidth = 2.dp),
+                ),
+                headings = HeadingStyles(
+                    h1 = heading(1.4.em),
+                    h2 = heading(1.27.em),
+                    h3 = heading(1.13.em),
+                    h4 = heading(1.0.em),
+                    h5 = heading(1.0.em),
+                    h6 = heading(1.0.em),
+                ),
+                code = CodeStyles(
+                    inlinePill = outline,
+                    blockBackground = Color.Transparent,
+                    blockBorderColor = ink,
+                    fenceMarkerColor = ink,
+                    showLanguagePicker = false,
+                    showCopyButton = false,
+                    chipStyle = CodeChipStyle(borderColor = ink, borderWidth = 1.dp, contentColor = ink),
+                ),
+                blockquote = BlockquoteStyle(barColor = ink, backgroundColor = Color.Transparent),
+                lists = ListStyles(checkbox = CheckboxStyle.plain(ink)),
+                divider = DividerStyle(color = ink, revealedTextColor = ink),
+                link = SpanStyle(textDecoration = TextDecoration.Underline),
+                mentions = MentionStyles(default = SpanStyle(fontWeight = FontWeight.Bold)),
+                alerts = AlertStyles(default = AlertStyle(iconColor = ink, barColor = ink)),
+                tables = TableStyle(lineColor = ink, controlColor = ink),
+            )
+            return if (overrides == null) base else HyphenStyleConfigBuilder(base).apply(overrides).build()
+        }
 
         /** Returns [dark] or [light] based on [isSystemInDarkTheme], with optional DSL [overrides]. */
         @Composable

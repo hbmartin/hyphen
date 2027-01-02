@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import com.denser.hyphen.ui.style.HyphenStyleConfig
 import com.denser.hyphen.ui.style.TableStyle
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.BasicTextField
@@ -52,7 +53,17 @@ class FieldSession internal constructor(
     val state: HyphenTextState,
     /** The text the mounted field holds: the editor's, or the bare field's. */
     val mounted: TextFieldState,
+    private val scroll: ScrollState,
 ) {
+    /** How far down the field is scrolled, in pixels. */
+    val scrolled: Int get() = scroll.value
+
+    /** Scrolls the field down by [pixels], as a drag does. */
+    fun scrollBy(pixels: Float) {
+        test.runOnUiThread { scroll.dispatchRawDelta(pixels) }
+        idle()
+    }
+
     private val node: SemanticsNodeInteraction get() = test.onNodeWithTag(TAG)
     private val primary: Key = if (System.getProperty("os.name").orEmpty().startsWith("Mac")) Key.MetaLeft else Key.CtrlLeft
 
@@ -161,6 +172,9 @@ class FieldSession internal constructor(
         idle()
     }
 
+    /** Moves time on by [millis] while frames are stepped by hand. */
+    fun advance(millis: Long) = test.mainClock.advanceTimeBy(millis)
+
     /** Clicks on the field at [x], [y], measured from its top left corner. */
     fun clickAt(x: Float, y: Float) {
         node.performMouseInput { click(Offset(x, y)) }
@@ -190,7 +204,17 @@ class FieldSession internal constructor(
 }
 
 /** What to mount: the editor, or a bare text field holding the same characters for comparison. */
-enum class FieldKind { Hyphen, HyphenNoCaret, PlainTextField }
+enum class FieldKind {
+    Hyphen,
+    HyphenNoCaret,
+
+    /** The editor as an e-ink screen sets it up: the cursor does not blink. */
+    HyphenSteadyCaret,
+
+    /** As [HyphenSteadyCaret], with the library's styles for e-ink: a plain checkbox, no animation. */
+    HyphenEink,
+    PlainTextField,
+}
 
 /** Runs [block] against a mounted, focused field. */
 @OptIn(ExperimentalTestApi::class)
@@ -210,10 +234,11 @@ fun <T> withField(
         runDesktopComposeUiTest(width = FieldSession.WIDTH, height = FieldSession.HEIGHT) {
             val state = HyphenTextState(source)
             val plain = TextFieldState(source)
-            setContent { Field(kind, state, plain, tableGrids) }
+            val scroll = ScrollState(0)
+            setContent { Field(kind, state, plain, tableGrids, scroll) }
             onNodeWithTag(FieldSession.TAG).requestFocus()
             waitForIdle()
-            val session = FieldSession(this, state, if (kind == FieldKind.PlainTextField) plain else state.textFieldState)
+            val session = FieldSession(this, state, if (kind == FieldKind.PlainTextField) plain else state.textFieldState, scroll)
             result = runCatching { session.block() }
         }
     } catch (t: Throwable) {
@@ -225,24 +250,40 @@ fun <T> withField(
 }
 
 @Composable
-private fun Field(kind: FieldKind, state: HyphenTextState, plain: TextFieldState, tableGrids: Boolean) {
-    val config = remember(tableGrids) { HyphenStyleConfig(tables = TableStyle(showGrid = tableGrids)) }
+private fun Field(kind: FieldKind, state: HyphenTextState, plain: TextFieldState, tableGrids: Boolean, scroll: ScrollState) {
+    val config = remember(tableGrids, kind) {
+        if (kind == FieldKind.HyphenEink) {
+            HyphenStyleConfig.eink { tables = tables.copy(showGrid = tableGrids) }
+        } else {
+            HyphenStyleConfig(tables = TableStyle(showGrid = tableGrids))
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         when (kind) {
+            FieldKind.HyphenSteadyCaret, FieldKind.HyphenEink -> HyphenBasicTextEditor(
+                state = state,
+                modifier = Modifier.fillMaxSize().testTag(FieldSession.TAG),
+                styleConfig = config,
+                cursorBlink = false,
+                scrollState = scroll,
+            )
             FieldKind.Hyphen -> HyphenBasicTextEditor(
                 state = state,
                 modifier = Modifier.fillMaxSize().testTag(FieldSession.TAG),
                 styleConfig = config,
+                scrollState = scroll,
             )
             FieldKind.HyphenNoCaret -> HyphenBasicTextEditor(
                 state = state,
                 modifier = Modifier.fillMaxSize().testTag(FieldSession.TAG),
                 styleConfig = config,
                 cursorBrush = SolidColor(Color.Unspecified),
+                scrollState = scroll,
             )
             FieldKind.PlainTextField -> BasicTextField(
                 state = plain,
                 modifier = Modifier.fillMaxSize().testTag(FieldSession.TAG),
+                scrollState = scroll,
             )
         }
     }

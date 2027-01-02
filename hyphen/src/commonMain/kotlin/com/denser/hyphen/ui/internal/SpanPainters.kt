@@ -1,5 +1,6 @@
 package com.denser.hyphen.ui.internal
 
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.foundation.ScrollState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -98,7 +99,20 @@ internal class RoundedCornerSpanPainter(
     private val horizontalPadding: TextUnit = 0.sp,
     private val verticalPadding: TextUnit = 0.sp,
     private val fullParagraph: Boolean = false,
+    /** The colour of a line drawn around the shape; unspecified draws none. */
+    private val borderColor: Color = Color.Unspecified,
+    private val borderWidth: Dp = 1.dp,
 ) : HyphenSpanPainter {
+
+    /** Fills the shape in [path] and draws its border, each only when it has a colour to show. */
+    private fun DrawScope.paint(path: Path) {
+        if (backgroundColor.isSpecified && backgroundColor != Color.Transparent) {
+            drawPath(path, backgroundColor, style = Fill)
+        }
+        if (borderColor.isSpecified && borderColor != Color.Transparent) {
+            drawPath(path, borderColor, style = Stroke(width = borderWidth.toPx().coerceAtLeast(1f)))
+        }
+    }
 
     override fun DrawScope.draw(layoutResult: TextLayoutResult, sharedPath: Path, contentPaddingPx: Float) {
         draw(layoutResult, sharedPath, contentPaddingPx, layoutResult.layoutInput.text.spanStyles)
@@ -125,14 +139,21 @@ internal class RoundedCornerSpanPainter(
             val endLine = layoutResult.getLineForOffset((end - 1).coerceAtLeast(start))
             val top = layoutResult.getLineTop(startLine) - vPad
             val bottom = layoutResult.getLineBottom(endLine) + vPad
+            // A border is kept inside the editor's side padding, where a fill may run to
+            // the edge: a border that is cut off at the sides is no border.
+            val reach = if (borderColor.isSpecified) {
+                minOf(hPad, contentPaddingPx - borderWidth.toPx().coerceAtLeast(1f)).coerceAtLeast(0f)
+            } else {
+                hPad
+            }
             sharedPath.rewind()
             sharedPath.addRoundRect(
                 RoundRect(
-                    rect = Rect(-hPad, top, layoutResult.size.width.toFloat() + hPad, bottom),
+                    rect = Rect(-reach, top, layoutResult.size.width.toFloat() + reach, bottom),
                     cornerRadius = radius,
                 )
             )
-            drawPath(sharedPath, backgroundColor, style = Fill)
+            paint(sharedPath)
             return
         }
 
@@ -154,13 +175,15 @@ internal class RoundedCornerSpanPainter(
                     bottomRight = if (i == boxes.lastIndex) radius else CornerRadius.Zero,
                 )
             )
-            drawPath(sharedPath, backgroundColor, style = Fill)
+            paint(sharedPath)
         }
     }
 
     override fun DrawScope.drawSlop(contentPaddingPx: Float): DrawSlop {
-        val h = horizontalPadding.toPx()
-        val v = verticalPadding.toPx()
+        // Half of a border lies outside the shape it is drawn around.
+        val border = if (borderColor.isSpecified) borderWidth.toPx().coerceAtLeast(1f) / 2f + 1f else 0f
+        val h = horizontalPadding.toPx() + border
+        val v = verticalPadding.toPx() + border
         return DrawSlop(left = h, top = v, right = h, bottom = v)
     }
 }
@@ -449,6 +472,14 @@ private fun DrawScope.computeSpanLineBoxes(
             continue
         }
 
+        // The places of the characters of a right-to-left line may be reported further
+        // right than the line is drawn. The line's own right edge is exact.
+        val shift = if (layoutResult.getParagraphDirection(lineStart) == ResolvedTextDirection.Rtl) {
+            (reportedRightEdge(layoutResult, line) - layoutResult.getLineRight(line)).coerceAtLeast(0f)
+        } else {
+            0f
+        }
+
         if (lastChar - lineStart > 1 &&
             layoutResult.getParagraphDirection(lineStart) == ResolvedTextDirection.Ltr &&
             !containsPotentialBidiChar(layoutText, lineStart, lineEndExcl)
@@ -476,9 +507,9 @@ private fun DrawScope.computeSpanLineBoxes(
                     if (b.right > maxX) maxX = b.right
                 }
             }
-            if (maxX > minX) result += Rect(minX, top, maxX, bottom)
+            if (maxX > minX) result += Rect(minX - shift, top, maxX - shift, bottom)
         } else if (right > left) {
-            result += Rect(left, top, right, bottom)
+            result += Rect(left - shift, top, right - shift, bottom)
         }
     }
     return result
@@ -526,4 +557,26 @@ private fun DrawScope.resolveSpanFontSizePx(
         }
     }
     return maxSpanPx ?: basePx
+}
+
+/**
+ * The right edge of a right-to-left [line] as the places of its characters give it: the
+ * right side of its first character, or of the number it starts with, which is written
+ * left to right.
+ *
+ * On desktop the places of the characters of such a line are reported further right than
+ * the line is drawn, by the width of what hangs at its end. The difference between this
+ * edge and the line's own right edge, which is exact, is that shift.
+ */
+internal fun reportedRightEdge(layoutResult: TextLayoutResult, line: Int): Float {
+    val start = layoutResult.getLineStart(line)
+    val end = layoutResult.getLineEnd(line, visibleEnd = true)
+    var edge = layoutResult.getBoundingBox(start).right
+    var index = start
+    while (index < end && layoutResult.getBidiRunDirection(index) == ResolvedTextDirection.Ltr) {
+        edge = maxOf(edge, layoutResult.getBoundingBox(index).right)
+        index++
+    }
+    if (index < end) edge = maxOf(edge, layoutResult.getBoundingBox(index).right)
+    return edge
 }

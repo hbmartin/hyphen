@@ -756,21 +756,3 @@ private fun shouldShowHandCursor(
     interactions: HyphenInteractions,
 ): Boolean = hasTapHandler(span, interactions) ||
     (span.style is MarkupStyle.Link && (isModifierDown || isReadOnly))
-
-/**
- * The right edge of a right-to-left [line] as the places of its characters give it: the
- * right side of its first character, or of the number it starts with, which is written
- * left to right.
- */
-private fun reportedRightEdge(layoutResult: TextLayoutResult, line: Int): Float {
-    val start = layoutResult.getLineStart(line)
-    val end = layoutResult.getLineEnd(line, visibleEnd = true)
-    var edge = layoutResult.getBoundingBox(start).right
-    var index = start
-    while (index < end && layoutResult.getBidiRunDirection(index) == ResolvedTextDirection.Ltr) {
-        edge = maxOf(edge, layoutResult.getBoundingBox(index).right)
-        index++
-    }
-    if (index < end) edge = maxOf(edge, layoutResult.getBoundingBox(index).right)
-    return edge
-}

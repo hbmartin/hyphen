@@ -251,6 +251,22 @@ HyphenBasicTextEditor(
 )
 ```
 
+### E-ink screens
+
+On e-ink every change of the screen is a visible refresh, and grey is shown by a pattern of dots. `HyphenStyleConfig.eink()` is a set of styles that uses neither colour nor grey, and `cursorBlink = false` keeps the cursor from blinking:
+
+```kotlin
+HyphenBasicTextEditor(
+    state = state,
+    textStyle = TextStyle(fontSize = 18.sp, color = Color.Black),
+    styleConfig = HyphenStyleConfig.eink(),
+    cursorBrush = SolidColor(Color.Black),
+    cursorBlink = false,
+)
+```
+
+With these, an editor that is left alone does not change the screen at all, one typed character changes it once, and so does a tap on a checkbox. The styles underline links, draw an outline around inline code and highlighted text, a border around a code block and a bar beside a quote, and draw a checkbox as a plain square with a tick. `eink(ink = Color.White)` draws on a dark page, and the usual overrides apply: `HyphenStyleConfig.eink { code = code.copy(showCopyButton = true) }`.
+
 ### Programmatic control
 
 ```kotlin
@@ -442,6 +458,7 @@ val clipboard = LocalHyphenRawClipboard.current ?: LocalClipboard.current
 | `layoutDirection`   | `LayoutDirection?`          | `null`                        | Optional `LayoutDirection` override; inherits `LocalLayoutDirection.current` when `null`.       |
 | `onTextChange`      | `((String) -> Unit)?`       | `null`                        | Callback invoked whenever the plain text changes.                                               |
 | `onMarkdownChange`  | `((String) -> Unit)?`       | `null`                        | Callback invoked whenever text or formatting changes, providing the serialized Markdown string. |
+| `cursorBlink`       | `Boolean`                   | `true`                        | Whether the cursor blinks. `false` draws it steadily, so that an idle editor does not change the screen (e-ink). |
 
 ### `HyphenTextField` *(Material 3)*
 
@@ -576,13 +593,13 @@ This is the part that needs no screen. Moving the caret from one section's field
 
 ### `HyphenStyleConfig`
 
-Hyphen ships adaptive light/dark presets (`HyphenStyleConfig.system()`, `.light()`, `.dark()`, `.fromColors(...)`) with a `@HyphenStylesDsl` override block and grouped sub-configs:
+Hyphen ships adaptive light/dark presets (`HyphenStyleConfig.system()`, `.light()`, `.dark()`, `.fromColors(...)`) and a black-and-white one for e-ink (`.eink()`), with a `@HyphenStylesDsl` override block and grouped sub-configs:
 
 | Group | Type | Key Options |
 |---|---|---|
-| `inline` | `InlineStyles` | `bold`, `italic`, `underline`, `strikethrough`, `highlight`, `highlightPill: PillStyle?` |
+| `inline` | `InlineStyles` | `bold`, `italic`, `underline`, `strikethrough`, `highlight`, `highlightPill: PillStyle?` (a `PillStyle` has `backgroundColor`, `cornerRadius`, paddings, and `borderColor`/`borderWidth` for an outline) |
 | `headings` | `HeadingStyles` | `h1`..`h6` (relative `em` multipliers by default: `1.4.em`, `1.27.em`, `1.13.em`, `1.0.em`) |
-| `code` | `CodeStyles` | `inlineStyle`, `inlinePill`, `blockStyle`, `blockBackground`, `blockCornerRadius`, `fenceMarkerColor`, `showLanguagePicker`, `showCopyButton`, `languages`, `chipStyle`, `highlighter` |
+| `code` | `CodeStyles` | `inlineStyle`, `inlinePill`, `blockStyle`, `blockBackground`, `blockCornerRadius`, `blockBorderColor`, `blockBorderWidth`, `fenceMarkerColor`, `showLanguagePicker`, `showCopyButton`, `languages`, `chipStyle`, `highlighter` |
 | `blockquote` | `BlockquoteStyle` | `textStyle`, `barColor`, `barWidth`, `barCornerRadius`, `backgroundColor` (`Color.Gray.copy(alpha = 0.08f)` by default), `cornerRadius` |
 | `lists` | `ListStyles` | `bullet` (`BulletListStyle`), `ordered` (`OrderedListStyle`), `checkbox` (`CheckboxStyle`) |
 | `divider` | `DividerStyle` | `color`, `thickness`, `revealedTextColor`, `lineStyle` (`Solid`/`Dashed`/`Dotted`), `horizontalInset`, `pathEffect` (`---` is hidden at rest and revealed in place of the rule when cursor/selection touches that line) |
@@ -715,6 +732,9 @@ MarkupStyle.Mention(display, scheme, id)
 | `CheckboxStyle` | `colors` | `CheckboxColors?` | `null` | Optional Material 3 colors override for the default checkbox. |
 | `CheckboxStyle` | `scale` | `Float` | `0.85f` | Scale multiplier relative to editor font size. |
 | `CheckboxStyle` | `content` | `(@Composable (Boolean, Boolean) -> Unit)?` | `null` | Optional custom composable inside the scroll-safe tap target. |
+| `CheckboxStyle` | `pressIndicator` | `Boolean` | `true` | Shows a press on the default checkbox by a circle that fades in and out. `false` animates nothing. |
+
+`CheckboxStyle.plain(color)` is a checkbox drawn as a square outline with a tick, without fill, ripple or animation.
 
 ### `BlockquoteStyle`
 

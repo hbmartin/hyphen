@@ -25,6 +25,9 @@ class RedrawCountTest {
         Scenario("idle-caret-shown", FieldKind.Hyphen, typed = null, budget = 0),
         Scenario("key-caret-hidden", FieldKind.HyphenNoCaret, typed = "x", budget = 1),
         Scenario("key-caret-shown", FieldKind.Hyphen, typed = "x", budget = 1),
+        // As an e-ink screen sets the editor up: the cursor is shown and does not blink.
+        Scenario("idle-caret-steady", FieldKind.HyphenSteadyCaret, typed = null, budget = 0),
+        Scenario("key-caret-steady", FieldKind.HyphenSteadyCaret, typed = "x", budget = 1),
     )
 
     @Test
@@ -61,6 +64,39 @@ class RedrawCountTest {
         Ratchet("redraw").verify(findings, scenarios.map { it.id }.toSet())
     }
 
+    /**
+     * A tap on a checkbox. The default checkbox shows the press by a circle that fades in
+     * and out and draws its tick stroke by stroke, so the screen changes many times. The
+     * plain checkbox without the press indicator changes it once.
+     */
+    @Test
+    fun aTapOnAPlainCheckboxChangesTheScreenOnce() {
+        val tasks = "- [ ] task\n\nSome text.\n"
+        fun changesAfterTap(kind: FieldKind): Pair<Int, Boolean> = withField(tasks, kind) {
+            select(state.text.length)
+            manualFrames()
+            repeat(FRAMES_PER_SECOND) { nextFrame() }
+            var last = pixels()
+            // The box stands at the start of the first line.
+            clickAt(BOX_X, BOX_Y)
+            var changes = 0
+            repeat(FRAMES_PER_SECOND * 2) {
+                nextFrame()
+                val now = pixels()
+                if (!now.contentEquals(last)) changes++
+                last = now
+            }
+            changes to state.toMarkdown().startsWith("- [x] task")
+        }
+        val (plain, plainChecked) = changesAfterTap(FieldKind.HyphenEink)
+        val (default, defaultChecked) = changesAfterTap(FieldKind.HyphenNoCaret)
+        CorpusRunner.report("redraw-checkbox.txt", "A tap on a checkbox: plain $plain changes, default $default changes.\n")
+        kotlin.test.assertTrue(plainChecked, "the tap checks the plain box")
+        kotlin.test.assertTrue(defaultChecked, "the tap checks the default box")
+        kotlin.test.assertEquals(1, plain, "screen changes after a tap on the plain checkbox")
+        kotlin.test.assertTrue(default > 1, "the default checkbox is animated: $default changes")
+    }
+
     /** Area of the smallest rectangle holding every changed pixel. */
     private fun changedArea(a: IntArray, b: IntArray): Int {
         var minX = Int.MAX_VALUE
@@ -83,5 +119,9 @@ class RedrawCountTest {
     private companion object {
         const val FRAMES_PER_SECOND = 60
         const val SECONDS = 3
+
+        // Inside the checkbox of a task in the first line, at the usual text size.
+        const val BOX_X = 18f
+        const val BOX_Y = 12f
     }
 }

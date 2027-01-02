@@ -93,6 +93,7 @@ import com.denser.hyphen.model.TriggerState
  * @param onTextChange Callback invoked whenever the plain text changes.
  * @param onMarkdownChange Callback invoked whenever text or formatting changes, providing the
  *   serialized Markdown string.
+ * @param cursorBlink Whether the cursor blinks. Off draws it steadily, for e-ink.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -138,6 +139,7 @@ fun HyphenTextField(
     layoutDirection: LayoutDirection? = null,
     onTextChange: ((String) -> Unit)? = null,
     onMarkdownChange: ((String) -> Unit)? = null,
+    cursorBlink: Boolean = true,
 ) {
     val actualInteractionSource = interactionSource ?: remember { MutableInteractionSource() }
     val isFocused by actualInteractionSource.collectIsFocusedAsState()
@@ -174,6 +176,7 @@ fun HyphenTextField(
             scrollState = scrollState,
             interactionSource = actualInteractionSource,
             cursorBrush = SolidColor(cursorColor),
+            cursorBlink = cursorBlink,
             onTextLayout = onTextLayout,
             clipboardLabel = clipboardLabel,
             horizontalPadding = horizontalPadding,

@@ -55,11 +55,19 @@ internal fun InlineCheckbox(
     val ratio = fontSize.value / 16f * LocalDensity.current.fontScale
     val checked = style is MarkupStyle.CheckboxChecked
     val customContent = checkboxStyle.content
+    // The press is shown by a circle that fades in and out. Where it is turned off, or the
+    // checkbox is drawn by the app, nothing is animated and a press is not even noted:
+    // every frame of an animation is a refresh of the screen on e-ink.
+    val showsPress = checkboxStyle.pressIndicator && customContent == null
     var isPressed by remember { mutableStateOf(false) }
-    val pressAlpha by animateFloatAsState(
-        targetValue = if (isPressed) 0.22f else 0f,
-        animationSpec = tween(durationMillis = if (isPressed) 120 else 180),
-    )
+    val pressAlpha = if (showsPress) {
+        animateFloatAsState(
+            targetValue = if (isPressed) 0.22f else 0f,
+            animationSpec = tween(durationMillis = if (isPressed) 120 else 180),
+        ).value
+    } else {
+        0f
+    }
     val indicatorColor = MaterialTheme.colorScheme.onSurface
 
     CompositionLocalProvider(
@@ -95,20 +103,20 @@ internal fun InlineCheckbox(
                 modifier = Modifier
                     .matchParentSize()
                     .drawBehind {
-                        if (customContent == null && pressAlpha > 0f) {
+                        if (showsPress && pressAlpha > 0f) {
                             drawCircle(color = indicatorColor.copy(alpha = pressAlpha), radius = size.minDimension * 0.72f)
                         }
                     }
                     .then(if (interactive) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
                     .then(
                         if (interactive) {
-                            Modifier.pointerInput(startIndex, state) {
+                            Modifier.pointerInput(startIndex, state, showsPress) {
                                 awaitEachGesture {
                                     val down = awaitFirstDown(
                                         requireUnconsumed = true,
                                         pass = PointerEventPass.Initial,
                                     )
-                                    isPressed = true
+                                    if (showsPress) isPressed = true
                                     try {
                                         val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                                             waitForUpOrCancellation(PointerEventPass.Initial)

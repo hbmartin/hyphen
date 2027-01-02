@@ -63,6 +63,47 @@ class ScreenshotTest {
         if (problems.isNotEmpty()) fail(problems.joinToString("\n\n"))
     }
 
+    /**
+     * The library's own styles for e-ink: outlines and borders in place of grey, a drawn
+     * checkbox, and a cursor that does not blink.
+     */
+    @Test
+    fun einkStyles() {
+        assumeTrue(Screenshots.available, "The pinned fonts were not fetched")
+        val problems = ArrayList<String>()
+        fun one(name: String, image: GreyImage) {
+            assertTrue(image.inkShare() > 0.002, "$name is blank")
+            // Black and white only: nothing the preset draws is grey. The edges of letters
+            // and lines are smoothed, so a share of the pixels is in between.
+            assertTrue(image.midGreyShare() < 0.06, "$name has grey areas: ${image.midGreyShare()}")
+            Screenshots.verify(name, image)?.let(problems::add)
+        }
+        one("eink", Screenshots.draw(EINK, WIDTH, 620, eink = true))
+        one("eink-large", Screenshots.draw(EINK, WIDTH, 1500, textScale = 2f, eink = true))
+        one("eink-rtl", Screenshots.draw(EINK_RTL, WIDTH, 330, rightToLeft = true, eink = true))
+        // The steady cursor, which is not drawn without focus: in the heading, where it is
+        // as tall as the heading's line, and in a right-to-left line.
+        one(
+            "eink-cursor",
+            Screenshots.draw(EINK, WIDTH, 120, eink = true) { state ->
+                runOnUiThread {
+                    state.isFocused = true
+                    state.moveCaretTo(5)
+                }
+            },
+        )
+        one(
+            "eink-cursor-rtl",
+            Screenshots.draw(EINK_RTL, WIDTH, 120, rightToLeft = true, eink = true) { state ->
+                runOnUiThread {
+                    state.isFocused = true
+                    state.moveCaretTo(state.text.indexOf("מודגש") + 2)
+                }
+            },
+        )
+        if (problems.isNotEmpty()) fail(problems.joinToString("\n\n"))
+    }
+
     @Test
     fun lists() = pictures(
         name = "lists",
@@ -422,6 +463,50 @@ class ScreenshotTest {
         const val WIDTH = 360
 
         /** An aligned table, one without outer pipes, and one too wide for the page. */
+        val EINK = """
+            # A heading
+
+            Plain, **bold**, *italic*, ~~struck~~, ==marked== and `code`, with
+            a [link](https://example.com) and a note[^1].
+
+            - a bullet
+            - [ ] to do
+            - [x] done
+
+            > A quote
+            > on two lines.
+
+            > [!NOTE]
+            > An alert.
+
+            ```kotlin
+            val x = 1
+            ```
+
+            | Name | Count |
+            | :--- | ----: |
+            | one  |     1 |
+
+            ---
+
+            [^1]: The note.
+        """.trimIndent() + "\n"
+
+        val EINK_RTL = """
+            # עברית
+
+            טקסט **מודגש**, ==מסומן== ו-`code` עם [קישור](https://example.com).
+
+            - [ ] לעשות
+            - [x] נעשה
+
+            > ציטוט
+
+            ```
+            code
+            ```
+        """.trimIndent() + "\n"
+
         val TABLES = """
             Text before.
 

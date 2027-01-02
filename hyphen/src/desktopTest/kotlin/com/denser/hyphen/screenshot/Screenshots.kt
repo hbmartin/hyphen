@@ -69,6 +69,12 @@ class GreyImage(val width: Int, val height: Int, val pixels: IntArray) {
     /** How much of the picture is not white: the share of pixels darker than [limit]. */
     fun inkShare(limit: Int = 128): Double = pixels.count { it < limit }.toDouble() / pixels.size
 
+    /**
+     * The share of pixels that are neither near black nor near white. A picture in black
+     * and white only has few: the smoothed edges of its letters and lines.
+     */
+    fun midGreyShare(dark: Int = 64, light: Int = 192): Double = pixels.count { it in dark..light }.toDouble() / pixels.size
+
     companion object {
         fun read(file: File): GreyImage {
             val image = ImageIO.read(file) ?: error("${file.path} is no picture")
@@ -253,13 +259,25 @@ object Screenshots {
         rightToLeft: Boolean = false,
         /** Highlights the code of fenced blocks, when given. */
         highlighter: CodeHighlighter? = null,
+        /**
+         * Draws with the library's own styles for e-ink and a steady cursor, as an e-ink
+         * screen sets the editor up, instead of the test's black-and-white styles.
+         */
+        eink: Boolean = false,
         /** Done to the editor once it is drawn and before the picture is taken: a tap, a caret. */
         prepare: DesktopComposeUiTest.(HyphenTextState) -> Unit = {},
     ): GreyImage {
         var result: GreyImage? = null
         runDesktopComposeUiTest(width = width, height = height) {
             val state = HyphenTextState(markdown)
-            val config = monochrome().let { if (highlighter == null) it else it.copy(code = it.code.copy(highlighter = highlighter)) }
+            val styles = if (eink) {
+                HyphenStyleConfig.eink {
+                    code = code.copy(inlineStyle = SpanStyle(fontFamily = codeFont), blockStyle = SpanStyle(fontFamily = codeFont))
+                }
+            } else {
+                monochrome()
+            }
+            val config = styles.let { if (highlighter == null) it else it.copy(code = it.code.copy(highlighter = highlighter)) }
             setContent {
                 CompositionLocalProvider(LocalDensity provides Density(density = 1f, fontScale = textScale)) {
                     Box(Modifier.fillMaxSize().background(Color.White)) {
@@ -273,7 +291,8 @@ object Screenshots {
                                 platformStyle = PlatformTextStyle(null, PlatformParagraphStyle(LETTERS)),
                             ),
                             styleConfig = config,
-                            cursorBrush = SolidColor(Color.Unspecified),
+                            cursorBrush = SolidColor(if (eink) Color.Black else Color.Unspecified),
+                            cursorBlink = !eink,
                             layoutDirection = if (rightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr,
                         )
                     }
