@@ -21,6 +21,11 @@ sqlite = "2.7.0-alpha03"
 jetbrainsMarkdown = "0.7.18"
 highlights = "1.2.0"
 
+# The keystroke benchmark on a device (:benchmark)
+benchmarkMacro = "1.5.0"
+uiautomator = "2.4.1"
+androidxTestRunner = "1.7.0"
+
 # Test tools (desktop tests only)
 junitJupiter = "5.14.5"
 kotestProperty = "6.3.0"
@@ -37,6 +42,9 @@ foundation = { module = "org.jetbrains.compose.foundation:foundation", version.r
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }
 androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espressoCore" }
+androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTestRunner" }
+androidx-uiautomator = { group = "androidx.test.uiautomator", name = "uiautomator", version.ref = "uiautomator" }
+androidx-benchmark-macro-junit4 = { group = "androidx.benchmark", name = "benchmark-macro-junit4", version.ref = "benchmarkMacro" }
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 material = { group = "com.google.android.material", name = "material", version.ref = "material" }
 
@@ -79,6 +87,7 @@ pitest-junit5-plugin = { module = "org.pitest:pitest-junit5-plugin", version.ref
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
+android-test = { id = "com.android.test", version.ref = "agp" }
 android-kotlin-multiplatform-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

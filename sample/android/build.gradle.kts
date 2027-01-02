@@ -31,6 +31,14 @@ android {
                 "proguard-rules.pro"
             )
         }
+        // What :benchmark times: the release build, signed with the debug key so that it
+        // installs on a device without a key of its own.
+        create("benchmark") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+            isDebuggable = false
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11

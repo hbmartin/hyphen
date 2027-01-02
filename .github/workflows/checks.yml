@@ -71,7 +71,33 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0" > /dev/null
 
       - name: Android unit tests and sample app
-        run: ./gradlew :hyphen:testAndroidHostTest :sample:android:assembleDebug --no-daemon
+        run: >
+          ./gradlew
+          :hyphen:testAndroidHostTest
+          :sample:android:testDebugUnitTest
+          :sample:android:assembleDebug
+          --no-daemon
+
+  device-benchmark:
+    name: Device benchmark build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install the Android platform the build compiles against
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0" > /dev/null
+
+      # Only built here: the benchmark itself needs a device, and is run by hand.
+      - name: Assemble the benchmark and the build of the sample that it times
+        run: ./gradlew :sample:android:assembleBenchmark :benchmark:assembleBenchmark --no-daemon
 
   other-targets:
     name: Web and desktop builds
