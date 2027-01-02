@@ -9,9 +9,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.takeOrElse
 import com.denser.hyphen.markdown.CodeFenceInfo
 import com.denser.hyphen.markdown.CodeFenceUtils
 import com.denser.hyphen.model.MarkupStyle
@@ -22,6 +24,7 @@ import com.denser.hyphen.ui.code.CodeHighlight
 import com.denser.hyphen.ui.code.CodeHighlighter
 import com.denser.hyphen.ui.interaction.PassthroughKind
 import com.denser.hyphen.ui.interaction.classifyPassthrough
+import com.denser.hyphen.ui.style.AlertStyle
 import com.denser.hyphen.ui.style.HyphenStyleConfig
 import com.denser.hyphen.ui.style.PillStyle
 
@@ -76,7 +79,9 @@ internal class HyphenOutputTransformation(
         // Worked out again only when the text or the styles changed: a move of the caret
         // alone asks for the same edits.
         val sourceText = state.textFieldState.text
-        visualEditCache.update(sourceText, spans, spansVersion, cfg.lists.bullet.marker)
+        val alertIcons = !singleLine && cfg.alerts.showIcons
+        visualEditCache.update(sourceText, spans, spansVersion, cfg.lists.bullet.marker, alertIcons)
+        val alerts = visualEditCache.alerts
         val visualEdits = visualEditCache.edits
         val visualIndex = visualEditCache.index
         painterHolder.visualIndex = visualIndex
@@ -227,8 +232,29 @@ internal class HyphenOutputTransformation(
                             dividerPainters += ThematicBreakSpanPainter(TextRange(visualStart, visualEnd), cfg.divider)
                         }
                     }
-                    else -> addStyle(cfg.code.blockStyle, visualStart, visualEnd)
+                    // The marker of an alert is its label, styled below.
+                    else -> if (alerts.none { it.markerStart == span.start && it.markerEnd == span.end }) {
+                        addStyle(cfg.code.blockStyle, visualStart, visualEnd)
+                    }
                 }
+            }
+        }
+
+        var alertLooks: HashMap<Int, AlertStyle>? = null
+        var alertPainters: ArrayList<HyphenSpanPainter>? = null
+        for (alert in alerts) {
+            val look = cfg.alerts.of(alert.type)
+            val markerStart = visualIndex.toVisual(alert.markerStart).coerceIn(0, textLen)
+            val markerEnd = visualIndex.toVisual(alert.markerEnd).coerceIn(0, textLen)
+            if (markerStart < markerEnd) addStyle(look.labelStyle, markerStart, markerEnd)
+            if (singleLine) continue
+            val start = visualIndex.toVisual(alert.start).coerceIn(0, textLen)
+            (alertLooks ?: HashMap<Int, AlertStyle>().also { alertLooks = it })[start] = look
+            if (alertIcons && start < markerStart) {
+                // The one character shown for the `>` is made wide enough for the icon.
+                addStyle(AlertIconSlotStyle, start, start + 1)
+                (alertPainters ?: ArrayList<HyphenSpanPainter>().also { alertPainters = it }) +=
+                    AlertIconSpanPainter(TextRange(start, start + 1), alert.type, look.iconColor)
             }
         }
 
@@ -236,14 +262,16 @@ internal class HyphenOutputTransformation(
             highlightCache.keys.retainAll(activeHighlightKeys)
         }
 
-        val quotePainters = buildMergedQuotePainters(quoteIntervals, cfg)
+        val quotePainters = buildMergedQuotePainters(quoteIntervals, cfg, alertLooks)
         painterHolder.painters = ArrayList<HyphenSpanPainter>(
-            codeCardPainters.size + quotePainters.size + pillPainters.size + dividerPainters.size
+            codeCardPainters.size + quotePainters.size + pillPainters.size + dividerPainters.size +
+                (alertPainters?.size ?: 0)
         ).apply {
             addAll(codeCardPainters)
             addAll(quotePainters)
             addAll(pillPainters)
             addAll(dividerPainters)
+            alertPainters?.let(::addAll)
         }
     }
 
@@ -291,20 +319,27 @@ internal class HyphenOutputTransformation(
         }
     }
 
+    /**
+     * One painter for each quote: the lines that follow each other. [alertLooks] has the
+     * style of each quote that is an alert, by where the quote starts on screen.
+     */
     private fun buildMergedQuotePainters(
         intervals: List<Pair<Int, Int>>,
         cfg: HyphenStyleConfig,
+        alertLooks: Map<Int, AlertStyle>?,
     ): List<HyphenSpanPainter> {
         if (intervals.isEmpty()) return emptyList()
         val sorted = intervals.sortedBy { it.first }
         val result = ArrayList<HyphenSpanPainter>(sorted.size)
         fun flush(s: Int, e: Int) {
+            val look = alertLooks?.get(s)
             result += BlockQuoteSpanPainter(
                 range = TextRange(s, e),
-                barColor = cfg.blockquote.barColor,
-                barWidth = cfg.blockquote.barWidth,
+                barColor = look?.barColor?.takeOrElse { cfg.blockquote.barColor } ?: cfg.blockquote.barColor,
+                barWidth = look?.barWidth?.takeOrElse { cfg.blockquote.barWidth } ?: cfg.blockquote.barWidth,
                 barCornerRadius = cfg.blockquote.barCornerRadius,
-                backgroundColor = cfg.blockquote.backgroundColor,
+                backgroundColor = look?.backgroundColor?.takeOrElse { cfg.blockquote.backgroundColor }
+                    ?: cfg.blockquote.backgroundColor,
                 backgroundCornerRadius = cfg.blockquote.cornerRadius,
             )
         }
@@ -326,3 +361,9 @@ internal class HyphenOutputTransformation(
         if (background == Color.Unspecified || background == Color.Transparent) this
         else copy(background = Color.Unspecified)
 }
+
+/**
+ * Makes the one space shown for the `>` of an alert's first line as wide as the icon drawn
+ * over it and a gap before the marker.
+ */
+private val AlertIconSlotStyle = SpanStyle(letterSpacing = 0.9.em)

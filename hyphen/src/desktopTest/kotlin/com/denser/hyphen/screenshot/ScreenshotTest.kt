@@ -213,6 +213,35 @@ class ScreenshotTest {
         largeHeight = 1480,
     )
 
+    @Test
+    fun alerts() = pictures(
+        name = "alerts",
+        markdown = """
+            > [!NOTE]
+            > Useful information.
+
+            > [!TIP]
+            > Helpful advice.
+
+            > [!IMPORTANT]
+            > Key information.
+
+            > [!WARNING]
+            > Urgent, with **bold** text
+            > - and a list
+
+            > [!CAUTION]
+            > Risks of an action.
+
+            > [!BOGUS]
+            > A plain quote.
+        """.trimIndent() + "\n",
+        height = 420,
+        rightToLeft = "> [!NOTE]\n> שלום עולם\n\n> [!WARNING]\n> זהירות\n",
+        rightToLeftHeight = 130,
+        largeHeight = 840,
+    )
+
     // ---- the comparison itself --------------------------------------------------------
 
     private fun image(width: Int, height: Int, value: (Int, Int) -> Int) =

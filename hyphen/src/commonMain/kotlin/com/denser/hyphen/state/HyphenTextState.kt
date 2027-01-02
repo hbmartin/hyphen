@@ -19,7 +19,9 @@ import com.denser.hyphen.markdown.CodeFenceInfo
 import com.denser.hyphen.markdown.CodeFenceUtils
 import com.denser.hyphen.markdown.MarkdownProcessor
 import com.denser.hyphen.markdown.MarkdownSerializer
+import com.denser.hyphen.markdown.Alerts
 import com.denser.hyphen.markdown.RawRegions
+import com.denser.hyphen.model.AlertRange
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.model.SpanInputDevice
@@ -121,6 +123,16 @@ class HyphenTextState internal constructor(
      * reading this list will recompose when spans change.
      */
     val spans: List<MarkupStyleRange> get() = _spans
+
+    /**
+     * The GitHub alerts in [text]: quotes whose first line is `[!NOTE]`, `[!TIP]`,
+     * `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` and nothing else.
+     *
+     * An alert is a quote, so its lines are in [spans] as [MarkupStyle.Blockquote] and the
+     * marker line is in [text] as it is written. This list is worked out from the two each
+     * time it is read, and reading it in a composable recomposes when either changes.
+     */
+    val alerts: List<AlertRange> get() = Alerts.find(textFieldState.text, _spans)
 
     /**
      * The error from the most recent read of the text as Markdown that failed, or `null`

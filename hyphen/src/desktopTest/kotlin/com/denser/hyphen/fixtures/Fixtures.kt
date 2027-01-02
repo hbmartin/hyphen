@@ -54,9 +54,14 @@ object Fixtures {
     fun describe(source: String): List<String> {
         val state = HyphenTextState(source)
         val text = state.text
-        return state.spans
+        val styles = state.spans
             .sortedWith(compareBy<MarkupStyleRange>({ it.start }, { it.end }, { it.style.toString() }))
             .map { span -> "${styleName(span.style)} ${EditScript.quote(text.substring(span.start, span.end.coerceAtMost(text.length)))}" }
+        // An alert is no style: it is read off the quote. It is named here like one.
+        val alerts = state.alerts.map { alert ->
+            "Alert(${alert.type.marker}) ${EditScript.quote(text.substring(alert.start, alert.end))}"
+        }
+        return styles + alerts
     }
 }
 
@@ -70,6 +75,7 @@ object Fixtures {
  * Italic "italic"          # a style and exactly the text it covers
  * Link(https://example.com) "text"
  * Raw "```\ncode\n```"     # kept as source
+ * Alert(NOTE) "> [!NOTE]\n> text"   # an alert and the quote lines it covers
  * any Blockquote           # at least one run of this style, wherever it is
  * not Italic               # this style must not appear at all
  * kind Table               # every raw block here is one the editor treats as a table
@@ -87,7 +93,8 @@ class Expectation(
     fun unmet(source: String): List<String> {
         val state = HyphenTextState(source)
         val drawn = Fixtures.describe(source).toSet()
-        val names = state.spans.map { Fixtures.styleName(it.style).substringBefore('(') }.toSet()
+        val names = state.spans.map { Fixtures.styleName(it.style).substringBefore('(') }.toSet() +
+            (if (state.alerts.isEmpty()) emptySet() else setOf("Alert"))
         return buildList {
             if (text != null && state.text != text) add("text ${EditScript.quote(text)}")
             present.filter { it !in drawn }.forEach { add(it) }

@@ -1,7 +1,5 @@
 # input	rule	mode	kind	hash	status	note
 # status is todo (a fault to fix) or accepted (looked at and agreed). See docs/testing.md.
-gfm/alert-lowercase	Display	Normal	1-unmet	f7436508c38d	todo
-gfm/alerts	Display	Normal	5-unmet	21ad17ec56d9	todo
 gfm/footnotes	Display	Normal	2-unmet	b17198596130	todo
 gfm/links-reference	Display	Normal	3-unmet	6db47a9677f7	todo
 gfm/table-no-outer-pipes	Display	Normal	1-unmet	948f63898bf7	todo

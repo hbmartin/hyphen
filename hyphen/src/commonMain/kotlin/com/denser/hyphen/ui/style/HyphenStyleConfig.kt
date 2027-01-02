@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.denser.hyphen.model.AlertType
 import com.denser.hyphen.ui.code.CodeHighlighter
 
 @DslMarker
@@ -200,6 +201,46 @@ data class BlockquoteStyle(
 )
 
 /**
+ * How one kind of GitHub alert is drawn.
+ *
+ * An alert is a quote, and is drawn as one: [BlockquoteStyle] gives its text style, bar and
+ * background. What is set here is added on top. The defaults use no colour, so the five
+ * kinds are told apart by their icon and by the marker line itself, which stays in the text.
+ *
+ * @property labelStyle Applied to the marker: `[!NOTE]`.
+ * @property iconColor Colour of the icon. [Color.Unspecified] uses the colour of the editor's text.
+ * @property barColor Colour of the bar. [Color.Unspecified] uses [BlockquoteStyle.barColor].
+ * @property barWidth Thickness of the bar. [Dp.Unspecified] uses [BlockquoteStyle.barWidth].
+ * @property backgroundColor Background of the alert. [Color.Unspecified] uses [BlockquoteStyle.backgroundColor].
+ */
+@Immutable
+data class AlertStyle(
+    val labelStyle: SpanStyle = SpanStyle(fontWeight = FontWeight.Bold),
+    val iconColor: Color = Color.Unspecified,
+    val barColor: Color = Color.Unspecified,
+    val barWidth: Dp = Dp.Unspecified,
+    val backgroundColor: Color = Color.Unspecified,
+)
+
+/**
+ * How GitHub alerts are drawn.
+ *
+ * @property default The style of every kind that [byType] does not name.
+ * @property byType Styles of single kinds, for a screen that can tell them apart by colour.
+ * @property showIcons Whether each alert has its icon drawn before the marker, in the place
+ *   of the `>` of its first line. The icons are drawn by the editor and need no font.
+ */
+@Immutable
+data class AlertStyles(
+    val default: AlertStyle = AlertStyle(),
+    val byType: Map<AlertType, AlertStyle> = emptyMap(),
+    val showIcons: Boolean = true,
+) {
+    /** The style [type] is drawn in. */
+    fun of(type: AlertType): AlertStyle = byType[type] ?: default
+}
+
+/**
  * Visual configuration for bullet lists, ordered lists, and checklists.
  *
  * @property bullet Styling and optional visual marker override for unordered list items.
@@ -329,6 +370,7 @@ data class HyphenThemeColors(
  * @property headings Styles for `H1`–`H6`.
  * @property code Inline code and fenced code block styling, chrome flags, and [CodeHighlighter].
  * @property blockquote Blockquote text, bar, and optional background highlight.
+ * @property alerts What a GitHub alert adds to a blockquote: its label and icon.
  * @property lists Bullet/ordered list and checkbox label styling.
  * @property divider Horizontal rule styling.
  * @property link Applied to [com.denser.hyphen.model.MarkupStyle.Link] spans.
@@ -346,6 +388,7 @@ data class HyphenStyleConfig(
     val link: SpanStyle = SpanStyle(textDecoration = TextDecoration.Underline),
     val mentions: MentionStyles = MentionStyles(),
     val indentSpaces: Int = 2,
+    val alerts: AlertStyles = AlertStyles(),
 ) {
     companion object {
         /** Default language list shown in [com.denser.hyphen.ui.code.CodeLanguagePicker]. */
@@ -394,6 +437,12 @@ data class HyphenStyleConfig(
                 mentions = MentionStyles(
                     default = SpanStyle(color = colors.mention, fontWeight = FontWeight.Medium),
                 ),
+                alerts = AlertStyles(
+                    default = AlertStyle(
+                        labelStyle = SpanStyle(fontWeight = FontWeight.Bold, color = colors.heading),
+                        iconColor = colors.heading,
+                    ),
+                ),
             )
             return if (overrides == null) base else HyphenStyleConfigBuilder(base).apply(overrides).build()
         }
@@ -426,8 +475,9 @@ class HyphenStyleConfigBuilder internal constructor(base: HyphenStyleConfig) {
     var link: SpanStyle = base.link
     var mentions: MentionStyles = base.mentions
     var indentSpaces: Int = base.indentSpaces
+    var alerts: AlertStyles = base.alerts
 
     internal fun build() = HyphenStyleConfig(
-        inline, headings, code, blockquote, lists, divider, link, mentions, indentSpaces,
+        inline, headings, code, blockquote, lists, divider, link, mentions, indentSpaces, alerts,
     )
 }
