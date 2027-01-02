@@ -141,6 +141,9 @@ val fetchCorpus = tasks.register<JavaExec>("fetchCorpus") {
     inputs.file(corpusLock)
     inputs.property("tiers", corpusTiers)
     outputs.dir(corpusDir)
+    // Tier G is the newest copy of the public fuzzing corpora, not a pinned one: asking
+    // for it means fetching it again.
+    outputs.upToDateWhen { "G" !in corpusTiers.get().split(',').map { it.trim() } }
     onlyIf { !corpusSkipped.get() }
 }
 
@@ -150,6 +153,8 @@ tasks.named<Test>("desktopTest") {
     maxHeapSize = "2g"
     systemProperty("hyphen.corpus.dir", corpusDir.get().asFile.absolutePath)
     systemProperty("hyphen.corpus.skip", corpusSkipped.get())
+    // The tests of a tier that was not asked for are left out, not failed.
+    systemProperty("hyphen.corpus.tiers", corpusTiers.get())
     systemProperty("hyphen.knownFailures.dir", knownFailuresDir.asFile.absolutePath)
     systemProperty("hyphen.fixtures.dir", layout.projectDirectory.dir("src/desktopTest/resources/fixtures").asFile.absolutePath)
     systemProperty("hyphen.regressions.dir", layout.projectDirectory.dir("src/desktopTest/resources/regressions").asFile.absolutePath)
@@ -161,6 +166,8 @@ tasks.named<Test>("desktopTest") {
     inputs.dir(knownFailuresDir)
     inputs.dir(layout.projectDirectory.dir("src/desktopTest/resources/recorded"))
     inputs.property("corpusSkipped", corpusSkipped)
+    // The tests read the fetched files by path, so a changed pin must run them again.
+    inputs.files(corpusDir).withPropertyName("fetchedCorpus").withPathSensitivity(PathSensitivity.RELATIVE)
     // Rewriting the known-failure lists is a side effect: never skip it as up to date.
     outputs.upToDateWhen { !ratchetUpdate.get() }
     testLogging {
