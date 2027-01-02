@@ -90,12 +90,13 @@ jobs:
       - name: Install the Android platform the build compiles against
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0" > /dev/null
 
-      - name: Compile for JS, Wasm and the desktop sample
+      - name: Compile for JS, Wasm and the desktop sample, and run the sample's tests
         run: >
           ./gradlew
           :hyphen:compileKotlinJs
           :hyphen:compileKotlinWasmJs
           :sample:desktop:compileKotlin
+          :sample:shared:desktopTest
           :sample:web:compileKotlinJs
           :sample:web:compileKotlinWasmJs
           --no-daemon

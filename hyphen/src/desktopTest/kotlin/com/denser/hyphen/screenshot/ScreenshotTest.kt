@@ -1,5 +1,10 @@
 package com.denser.hyphen.screenshot
 
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import com.denser.hyphen.ui.code.CodeHighlight
+import com.denser.hyphen.ui.code.CodeHighlighter
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -42,6 +47,7 @@ class ScreenshotTest {
         rightToLeftHeight: Int = height,
         // Twice the text size on the same narrow page wraps more lines.
         largeHeight: Int = height * 2,
+        highlighter: CodeHighlighter? = null,
     ) {
         assumeTrue(Screenshots.available, "The pinned fonts were not fetched")
         val problems = ArrayList<String>()
@@ -49,10 +55,10 @@ class ScreenshotTest {
             assertTrue(image.inkShare() > 0.002, "$pictureName is blank")
             Screenshots.verify(pictureName, image)?.let(problems::add)
         }
-        one(name, Screenshots.draw(markdown, WIDTH, height))
-        one("$name-large", Screenshots.draw(markdown, WIDTH, largeHeight, textScale = 2f))
+        one(name, Screenshots.draw(markdown, WIDTH, height, highlighter = highlighter))
+        one("$name-large", Screenshots.draw(markdown, WIDTH, largeHeight, textScale = 2f, highlighter = highlighter))
         if (rightToLeft != null) {
-            one("$name-rtl", Screenshots.draw(rightToLeft, WIDTH, rightToLeftHeight, rightToLeft = true))
+            one("$name-rtl", Screenshots.draw(rightToLeft, WIDTH, rightToLeftHeight, rightToLeft = true, highlighter = highlighter))
         }
         if (problems.isNotEmpty()) fail(problems.joinToString("\n\n"))
     }
@@ -275,6 +281,44 @@ class ScreenshotTest {
         rightToLeft = "טבלה:\n\n| שם | ערך | הערה |\n| :--- | :---: | ---: |\n| אחד | 1 | **מודגש** |\n| שתיים | 2 | `קוד` |\n\nסוף.\n",
         rightToLeftHeight = 170,
         largeHeight = 1000,
+    )
+
+    /**
+     * Code highlighted without colour: bold keywords and italic comments, as the sample's
+     * monochrome theme gives them. The highlighter here is a small one of the test's own.
+     */
+    @Test
+    fun codeHighlighting() = pictures(
+        name = "code-highlighting",
+        markdown = """
+            Text before.
+
+            ```kotlin
+            // adds one
+            fun next(n: Int): Int {
+                val one = 1
+                return n + one
+            }
+            ```
+
+            ```
+            fun plain(): no language, no styles
+            ```
+        """.trimIndent() + "\n",
+        height = 340,
+        rightToLeft = "קוד:\n\n```kotlin\n// הערה\nval x = 1\n```\n",
+        rightToLeftHeight = 170,
+        largeHeight = 740,
+        highlighter = { code, _ ->
+            val highlights = ArrayList<CodeHighlight>()
+            Regex("\\b(fun|val|return)\\b").findAll(code).forEach {
+                highlights += CodeHighlight(it.range.first, it.range.last + 1, SpanStyle(fontWeight = FontWeight.Bold))
+            }
+            Regex("//[^\\n]*").findAll(code).forEach {
+                highlights += CodeHighlight(it.range.first, it.range.last + 1, SpanStyle(fontStyle = FontStyle.Italic))
+            }
+            highlights
+        },
     )
 
     /** The caret in a table shows its source; a tap on the arrow pages a wide table on. */

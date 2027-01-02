@@ -1,5 +1,6 @@
 package com.denser.hyphen.screenshot
 
+import com.denser.hyphen.ui.code.CodeHighlighter
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -250,13 +251,15 @@ object Screenshots {
         height: Int,
         textScale: Float = 1f,
         rightToLeft: Boolean = false,
+        /** Highlights the code of fenced blocks, when given. */
+        highlighter: CodeHighlighter? = null,
         /** Done to the editor once it is drawn and before the picture is taken: a tap, a caret. */
         prepare: DesktopComposeUiTest.(HyphenTextState) -> Unit = {},
     ): GreyImage {
         var result: GreyImage? = null
         runDesktopComposeUiTest(width = width, height = height) {
             val state = HyphenTextState(markdown)
-            val config = monochrome()
+            val config = monochrome().let { if (highlighter == null) it else it.copy(code = it.code.copy(highlighter = highlighter)) }
             setContent {
                 CompositionLocalProvider(LocalDensity provides Density(density = 1f, fontScale = textScale)) {
                     Box(Modifier.fillMaxSize().background(Color.White)) {

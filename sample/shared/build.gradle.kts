@@ -63,6 +63,12 @@ kotlin {
             }
         }
 
+        val desktopTest by getting {
+            dependencies {
+                implementation(kotlin("test"))
+            }
+        }
+
         @OptIn(ExperimentalWasmDsl::class)
         val wasmJsMain by getting {
             dependencies {
