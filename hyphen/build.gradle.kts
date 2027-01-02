@@ -368,9 +368,14 @@ tasks.register<JavaExec>("mutationTest") {
                 "com.denser.hyphen.document.SectionCorpusTest*,com.denser.hyphen.document.TrySections*",
             // Left out of the library code that is changed: mentions (not used by the
             // e-ink editor) and the Compose function that only remembers a state.
+            // The last line names the inline functions: Kotlin copies their code into each
+            // caller, where it is changed and checked as part of that caller, and keeps a
+            // copy of its own that no Kotlin code ever runs. Changes to that copy cannot
+            // be noticed by any test.
             "--excludedMethods",
             "tierB_*,tierC_*,tierF_*,manualTiers,describeWhatIsDrawn," +
-                "completeMention*,insertMention*,updateActiveTrigger*,dismissMention*,rememberHyphenTextState*",
+                "completeMention*,insertMention*,updateActiveTrigger*,dismissMention*,rememberHyphenTextState*," +
+                "forEachPiece,forEachTextCharIn,readMarkdown,besideDollarsOf",
             "--sourceDirs", layout.projectDirectory.dir("src/commonMain/kotlin").asFile.absolutePath,
             "--classPath", desktopTestClasspath.files.joinToString(","),
             "--mutableCodePaths", mainClasses.files.joinToString(","),
