@@ -265,6 +265,20 @@ When it fails, the message shows three of the changed cases as they behave now. 
 
 A commit that changes the lists should say why in its message. Undo and redo are left out of the scripts, because which edits share an undo step depends on the clock.
 
+## Pictures of what is drawn
+
+The fixtures say which styles a file is given. `ScreenshotTest` says what those styles look like: that a checkbox stands after its number, that a bullet is drawn for `+`, that a right-to-left item has its box on the right. Each feature is drawn three times, black on white and 360 pixels wide: at the usual text size (`lists.png`), at twice that size (`lists-large.png`) and, with Hebrew text, right to left (`lists-rtl.png`). The pictures are stored in `hyphen/src/desktopTest/resources/screenshots/`.
+
+A picture is compared pixel by pixel as grey values. Two pixels are the same when they are at most 24 of 255 apart, which lets a letter's edge be smoothed a little differently on another processor; one pixel further apart than that fails the test. So that a picture is the same on every machine, the fonts are pinned in the lockfile (Alef for text, because it has Latin and Hebrew letters, and DM Mono for code) and the way letters are drawn is set in the test: smoothed, no hinting, whole-pixel positions. Without the fonts (`-Pcorpus.offline=skip`) the tests are skipped.
+
+When a picture changes, the test writes three files to `hyphen/build/reports/hyphen/screenshots/`: the picture of this run (`lists.actual.png`) and the stored picture, this run's and their difference side by side (`lists.compared.png`). Look at them, and if the change is meant, store it:
+
+```bash
+./gradlew :hyphen:desktopTest --tests '*ScreenshotTest*' -Pratchet.update=true
+```
+
+A picture is only worth what was checked when it was stored, so look at every new one before committing it.
+
 ## Speed and redraws
 
 ```bash
@@ -298,6 +312,7 @@ Everything a run learned is under `hyphen/build/reports/hyphen/`:
 | `field-replay.txt`, `field-survey.txt` | Real field compared with the driver |
 | `property-survey.txt` | Which rule random cases break first |
 | `redraw.txt` | Screen changes per scenario |
+| `screenshots/` | Pictures that are not drawn as stored, with the stored picture and the difference |
 | `pathological.txt`, `pathological-full.tsv` | Time to open each built input |
 | `keystroke-bench.tsv`, `keystroke-bench-sections.txt` | Keystroke times; how many sections each sectioned run had and read |
 | `section-model.txt`, `sections-*.txt` | Notes compared whole and in sections |
@@ -305,5 +320,5 @@ Everything a run learned is under `hyphen/build/reports/hyphen/`:
 ## Not covered yet
 
 - **Android keyboards.** Composing text, autocorrect and swipe typing are imitated by the `ime` edit, not run on a device.
-- **Screenshots.** Golden images for each drawn feature come with the features themselves.
+- **Pictures of every feature.** Lists and task lists have stored pictures. Each further feature gets its own when it is drawn.
 - **The device.** Nothing here runs on an e-ink screen.

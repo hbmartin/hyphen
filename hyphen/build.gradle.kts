@@ -159,12 +159,14 @@ tasks.named<Test>("desktopTest") {
     systemProperty("hyphen.fixtures.dir", layout.projectDirectory.dir("src/desktopTest/resources/fixtures").asFile.absolutePath)
     systemProperty("hyphen.regressions.dir", layout.projectDirectory.dir("src/desktopTest/resources/regressions").asFile.absolutePath)
     systemProperty("hyphen.recorded.dir", layout.projectDirectory.dir("src/desktopTest/resources/recorded").asFile.absolutePath)
+    systemProperty("hyphen.screenshots.dir", layout.projectDirectory.dir("src/desktopTest/resources/screenshots").asFile.absolutePath)
     systemProperty("hyphen.ratchet.update", ratchetUpdate.get())
     systemProperty("hyphen.reports.dir", layout.buildDirectory.dir("reports/hyphen").get().asFile.absolutePath)
     // Passed through when given: -Phyphen.seed, -Phyphen.rules, -Phyphen.property.seconds, ...
     providers.gradlePropertiesPrefixedBy("hyphen.").get().forEach { (name, value) -> systemProperty(name, value) }
     inputs.dir(knownFailuresDir)
     inputs.dir(layout.projectDirectory.dir("src/desktopTest/resources/recorded"))
+    inputs.dir(layout.projectDirectory.dir("src/desktopTest/resources/screenshots"))
     inputs.property("corpusSkipped", corpusSkipped)
     // The tests read the fetched files by path, so a changed pin must run them again.
     inputs.files(corpusDir).withPropertyName("fetchedCorpus").withPathSensitivity(PathSensitivity.RELATIVE)

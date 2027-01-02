@@ -255,6 +255,36 @@
         "stripHeaderBytes": 0,
         "maxInputBytes": 10240
       }
+    },
+    {
+      "id": "screenshot-fonts",
+      "repo": "google/fonts",
+      "commit": "d50d12f162efc7bde4ce60f64b03949c56c9f317",
+      "license": "OFL-1.1 (Alef: HaGilda and Mushon Zer-Aviv; DM Mono: Colophon Foundry)",
+      "about": "The fonts the screenshot tests draw with, so a picture does not depend on the fonts a machine has. Alef has Latin and Hebrew letters; DM Mono is the fixed-width font for code.",
+      "files": [
+        {
+          "suite": "fonts",
+          "tier": "A",
+          "path": "ofl/alef/Alef-Regular.ttf",
+          "format": "asset",
+          "sha256": "a32adcc953ac356906901778460083dc207d4560cb586fd9ea24ec5b186969ed"
+        },
+        {
+          "suite": "fonts",
+          "tier": "A",
+          "path": "ofl/alef/Alef-Bold.ttf",
+          "format": "asset",
+          "sha256": "5dae0d7b2365288d8a34f5fb033d4278be96cef2547862cb93ceb8373e10bcf1"
+        },
+        {
+          "suite": "fonts",
+          "tier": "A",
+          "path": "ofl/dmmono/DMMono-Regular.ttf",
+          "format": "asset",
+          "sha256": "55b4c98f123daebb3ed27947ba47b2af00554fc6284d639a540bcef5e6258ad2"
+        }
+      ]
     }
   ]
 }

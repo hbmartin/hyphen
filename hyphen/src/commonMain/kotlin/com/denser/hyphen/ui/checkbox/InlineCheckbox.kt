@@ -25,8 +25,11 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.state.HyphenTextState
 import com.denser.hyphen.ui.style.CheckboxStyle
@@ -47,7 +50,9 @@ internal fun InlineCheckbox(
     interactive: Boolean = true,
 ) {
     val fontSize = textStyle.fontSize.takeIf { it.isSp } ?: 16.sp
-    val ratio = fontSize.value / 16f
+    // The checkbox is as large as the text next to it: it follows the font size and the
+    // text size the reader has set for the device.
+    val ratio = fontSize.value / 16f * LocalDensity.current.fontScale
     val checked = style is MarkupStyle.CheckboxChecked
     val customContent = checkboxStyle.content
     var isPressed by remember { mutableStateOf(false) }
@@ -61,7 +66,18 @@ internal fun InlineCheckbox(
         LocalRippleConfiguration provides null
     ) {
         Box(
-            modifier = Modifier.scale(checkboxStyle.scale * ratio),
+            modifier = Modifier
+                // The box takes the room of a checkbox at this text size, so that it is
+                // placed by its real edges; the drawing is scaled about its centre.
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    val width = (placeable.width * ratio).roundToInt()
+                    val height = (placeable.height * ratio).roundToInt()
+                    layout(width, height) {
+                        placeable.place((width - placeable.width) / 2, (height - placeable.height) / 2)
+                    }
+                }
+                .scale(checkboxStyle.scale * ratio),
             contentAlignment = Alignment.Center,
         ) {
             if (customContent != null) {

@@ -20,12 +20,13 @@ The task runs by itself before `:hyphen:desktopTest`. Downloads are kept in `~/.
 | F | Real documents: the Rust book, Rust RFCs, Jekyll docs, Hugo docs, the `awesome` README, `markdown-test-file` | MIT, Apache-2.0 or CC0-1.0, recorded per source | 1,906, of which 200 run | every pull request; all by hand |
 | G | The public OSS-Fuzz corpora of cmark, md4c and pulldown-cmark | Apache-2.0 | about 35,000 | by hand |
 | seed | cmark-gfm's fuzzing dictionary | BSD-2-Clause | | fuzzing |
+| fonts | `google/fonts`: Alef (regular and bold) and DM Mono, so that screenshots are drawn the same on every machine | OFL-1.1 | 3 files | every pull request |
 
 Tiers D (our own fixtures), E (saved failures) and H (generated pathological inputs) are not downloaded. They live under `hyphen/src/desktopTest`.
 
 ## How a source is pinned
 
-- **Single files** carry the repository, the full commit and a SHA-256 of the file.
+- **Single files** carry the repository, the full commit and a SHA-256 of the file. A file of format `asset` (the fonts) is copied as it is to `hyphen/build/corpus/<suite>/`; every other file is read as inputs.
 - **Archives** carry the commit and one digest over the files used: the SHA-256 of the lines `path<TAB>sha256(file)`, sorted by path. A file added, removed or changed upstream cannot slip in.
 - **OSS-Fuzz corpora** are not pinned, on purpose. The newest copy is fetched, and only when tier G is asked for. A failure found there is reduced and committed as one of our own saved failures, so pull requests never depend on a file that changes.
 

@@ -1,0 +1,174 @@
+package com.denser.hyphen.screenshot
+
+import org.junit.jupiter.api.Assumptions.assumeTrue
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.test.fail
+
+/**
+ * Pictures of what the editor draws, compared with stored ones.
+ *
+ * The other tests say which styles a file is given. These say what those styles look like:
+ * that a checkbox stands after its number, that a bullet is drawn for `+`, that a quote has
+ * its bar. Every picture is black on white in pinned fonts, at the usual text size, at
+ * twice that size, and for some with right-to-left text.
+ *
+ * A picture that changes fails its test and is written, next to the stored one and the
+ * difference, under `build/reports/hyphen/screenshots/`. After looking at it:
+ *
+ * ```
+ * ./gradlew :hyphen:desktopTest --tests '*ScreenshotTest*' -Pratchet.update=true
+ * ```
+ */
+class ScreenshotTest {
+
+    /**
+     * Draws [markdown] at both text sizes, and [rightToLeft] right to left when given, and
+     * compares each picture with the stored one of that name.
+     */
+    private fun pictures(name: String, markdown: String, height: Int, rightToLeft: String? = null, rightToLeftHeight: Int = height) {
+        assumeTrue(Screenshots.available, "The pinned fonts were not fetched")
+        val problems = ArrayList<String>()
+        fun one(pictureName: String, image: GreyImage) {
+            assertTrue(image.inkShare() > 0.002, "$pictureName is blank")
+            Screenshots.verify(pictureName, image)?.let(problems::add)
+        }
+        one(name, Screenshots.draw(markdown, WIDTH, height))
+        one("$name-large", Screenshots.draw(markdown, WIDTH, height * 2, textScale = 2f))
+        if (rightToLeft != null) {
+            one("$name-rtl", Screenshots.draw(rightToLeft, WIDTH, rightToLeftHeight, rightToLeft = true))
+        }
+        if (problems.isNotEmpty()) fail(problems.joinToString("\n\n"))
+    }
+
+    @Test
+    fun lists() = pictures(
+        name = "lists",
+        markdown = """
+            - dash
+            * star
+            + plus
+
+            1. first
+            2. second
+
+            7) seventh
+            8) eighth
+
+            - one
+              - nested
+                1. deeper
+        """.trimIndent() + "\n",
+        height = 300,
+        rightToLeft = "- שלום\n+ עולם\n\n1. ראשון\n2) שני\n",
+        rightToLeftHeight = 130,
+    )
+
+    @Test
+    fun taskLists() = pictures(
+        name = "task-lists",
+        markdown = """
+            - [ ] open
+            - [x] done
+            * [ ] star
+            + [x] plus
+
+            1. [ ] numbered
+            2. [x] second
+            10) [ ] tenth
+
+            -   [x] spaced
+            - [ ] parent
+              - [x] child
+        """.trimIndent() + "\n",
+        height = 290,
+        rightToLeft = "- [ ] משימה\n- [x] נעשה\n1. [ ] ראשון\n2) [x] שני\n",
+        rightToLeftHeight = 110,
+    )
+
+    // ---- the comparison itself --------------------------------------------------------
+
+    private fun image(width: Int, height: Int, value: (Int, Int) -> Int) =
+        GreyImage(width, height, IntArray(width * height) { value(it % width, it / width) })
+
+    @Test
+    fun equalPicturesDoNotDiffer() {
+        val a = image(8, 4) { x, y -> (x * 31 + y * 7) % 256 }
+        val difference = Screenshots.compare(a, image(8, 4) { x, y -> (x * 31 + y * 7) % 256 })
+        assertTrue(difference.none)
+        assertEquals(0, difference.pixels)
+        assertEquals(0, difference.largestStep)
+        assertNull(difference.box)
+    }
+
+    @Test
+    fun aSmallStepIsAllowedAndALargeOneIsCounted() {
+        val white = image(6, 5) { _, _ -> 255 }
+        val soft = image(6, 5) { x, y -> if (x == 2 && y == 1) 255 - Screenshots.ALLOWED_STEP else 255 }
+        val softDifference = Screenshots.compare(white, soft)
+        assertTrue(softDifference.none, "a step of exactly the allowed size is the same pixel")
+        assertEquals(Screenshots.ALLOWED_STEP, softDifference.largestStep)
+
+        val marked = image(6, 5) { x, y -> if ((x == 2 && y == 1) || (x == 4 && y == 3)) 254 - Screenshots.ALLOWED_STEP else 255 }
+        val difference = Screenshots.compare(white, marked)
+        assertEquals(2, difference.pixels)
+        assertEquals(Screenshots.ALLOWED_STEP + 1, difference.largestStep)
+        assertEquals(listOf(2, 1, 4, 3), difference.box!!.toList())
+        assertTrue("2 pixels differ" in difference.toString())
+    }
+
+    @Test
+    fun picturesOfDifferentSizesAreNotCompared() {
+        assertFailsWith<IllegalArgumentException> {
+            Screenshots.compare(image(4, 4) { _, _ -> 0 }, image(4, 5) { _, _ -> 0 })
+        }
+    }
+
+    @Test
+    fun aColourIsReadAsItsGreyOnWhite() {
+        assertEquals(0, GreyImage.grey(0xFF000000.toInt()))
+        assertEquals(255, GreyImage.grey(0xFFFFFFFF.toInt()))
+        // Nothing drawn is white paper, and half-clear black is mid grey.
+        assertEquals(255, GreyImage.grey(0x00000000))
+        assertEquals(127, GreyImage.grey(0x80000000.toInt()))
+        // Green is lighter than blue.
+        assertTrue(GreyImage.grey(0xFF00FF00.toInt()) > GreyImage.grey(0xFF0000FF.toInt()))
+    }
+
+    @Test
+    fun aStoredPictureIsReadBackAsItWasWritten() {
+        // Every grey value, so that no value is changed on the way to the file and back.
+        val every = image(32, 8) { x, y -> y * 32 + x }
+        val file = File.createTempFile("grey", ".png")
+        try {
+            every.write(file)
+            val back = GreyImage.read(file)
+            assertEquals(32, back.width)
+            assertEquals(8, back.height)
+            assertEquals(every.pixels.toList(), back.pixels.toList())
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun theSideBySidePictureMarksWhatDiffers() {
+        val white = image(3, 2) { _, _ -> 255 }
+        val dot = image(3, 2) { x, y -> if (x == 1 && y == 1) 0 else 255 }
+        val both = Screenshots.sideBySide(white, dot)
+        assertEquals(9, both.width)
+        assertEquals(2, both.height)
+        // Second row: the stored picture, the drawn one, then the mark.
+        assertEquals(listOf(255, 255, 255, 255, 0, 255, 255, 0, 255), both.pixels.drop(9))
+        assertEquals(1.0 / 6, dot.inkShare(), 1e-9)
+    }
+
+    private companion object {
+        /** A narrow page: lines wrap as they do on a small e-ink screen held upright. */
+        const val WIDTH = 360
+    }
+}

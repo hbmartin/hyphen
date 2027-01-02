@@ -557,7 +557,11 @@ internal fun InlineContentHost(
                         (lineTop + lineBottom) / 2f
                     }
                     val cbX = if (isRtlPara) {
-                        (boundingBox.right - placeable.width).roundToInt().coerceAtLeast(0)
+                        // On desktop the places of the characters of a right-to-left line
+                        // are reported further right than the line is drawn, by the width
+                        // of what hangs at its end. The line's own right edge is exact.
+                        val shift = (reportedRightEdge(layoutResult, line) - layoutResult.getLineRight(line)).coerceAtLeast(0f)
+                        (boundingBox.right - shift - placeable.width).roundToInt().coerceAtLeast(0)
                     } else {
                         boundingBox.left.roundToInt().coerceAtLeast(0)
                     }
@@ -711,3 +715,21 @@ private fun shouldShowHandCursor(
     interactions: HyphenInteractions,
 ): Boolean = hasTapHandler(span, interactions) ||
     (span.style is MarkupStyle.Link && (isModifierDown || isReadOnly))
+
+/**
+ * The right edge of a right-to-left [line] as the places of its characters give it: the
+ * right side of its first character, or of the number it starts with, which is written
+ * left to right.
+ */
+private fun reportedRightEdge(layoutResult: TextLayoutResult, line: Int): Float {
+    val start = layoutResult.getLineStart(line)
+    val end = layoutResult.getLineEnd(line, visibleEnd = true)
+    var edge = layoutResult.getBoundingBox(start).right
+    var index = start
+    while (index < end && layoutResult.getBidiRunDirection(index) == ResolvedTextDirection.Ltr) {
+        edge = maxOf(edge, layoutResult.getBoundingBox(index).right)
+        index++
+    }
+    if (index < end) edge = maxOf(edge, layoutResult.getBoundingBox(index).right)
+    return edge
+}
