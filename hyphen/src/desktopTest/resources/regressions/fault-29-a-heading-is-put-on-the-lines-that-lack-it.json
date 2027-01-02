@@ -1,0 +1,13 @@
+{
+  "id": "fault-29-a-heading-is-put-on-the-lines-that-lack-it",
+  "foundBy": "the other side of fault 29",
+  "rule": "ExpectedSave",
+  "kind": "styles",
+  "note": "Where only some of the selected lines are headings the toggle puts the heading on the rest, as before.",
+  "userReachable": "yes",
+  "source": "# one\ntwo\nthree\n",
+  "expectedSave": "# one\n# two\nthree\n",
+  "script": [
+    "style 0 7 H1"
+  ]
+}

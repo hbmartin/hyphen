@@ -1,0 +1,12 @@
+{
+  "id": "fault-31-the-items-after-a-broken-first-bracket-marker-stay-a-list",
+  "foundBy": "recorded behaviour, when `1)` lists were first drawn",
+  "rule": "MatchesFreshLoad",
+  "kind": "styles",
+  "note": "The same with numbers that end in a bracket.",
+  "userReachable": "yes",
+  "source": "1) one\n2) two\n",
+  "script": [
+    "insert 2 \"a\""
+  ]
+}

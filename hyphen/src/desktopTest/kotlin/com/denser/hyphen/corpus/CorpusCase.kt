@@ -64,6 +64,13 @@ object Corpus {
 
     fun has(suite: String): Boolean = !skipped && File(dir, "$suite.jsonl").isFile
 
+    /**
+     * False when the build fetched some tiers only (`-Pcorpus.tiers=A,C`) and [tier] is
+     * not one of them: its tests are then left out rather than failed for a missing file.
+     */
+    fun fetched(tier: String): Boolean =
+        System.getProperty("hyphen.corpus.tiers")?.split(',')?.map { it.trim() }?.let { tier in it } ?: true
+
     /** Names of the fetched suites that start with [prefix]. */
     fun suites(prefix: String): List<String> =
         if (skipped) emptyList() else dir.listFiles { file -> file.extension == "jsonl" && file.name.startsWith(prefix) }

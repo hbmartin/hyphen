@@ -1,5 +1,6 @@
 package com.denser.hyphen.ui.internal
 
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.foundation.ScrollState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -13,7 +14,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.text.AnnotatedString
@@ -25,6 +29,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.denser.hyphen.model.AlertType
 import com.denser.hyphen.ui.style.DividerLineStyle
 import com.denser.hyphen.ui.style.DividerStyle
 
@@ -62,6 +67,9 @@ internal class SpanPainterHolder {
     var visualIndex: VisualTransform.VisualOffsetIndex? = null
     var visualIndexSpansVersion: Int = -1
     var visualIndexRawTextLen: Int = -1
+
+    /** The tables of the text, taken apart once each: for the styles and for the grids. */
+    val tables: TableGrids.Cache = TableGrids.Cache()
     private var cachedFontSizeText: AnnotatedString? = null
     private var cachedFontSizeSpans: List<AnnotatedString.Range<SpanStyle>> = emptyList()
 
@@ -91,7 +99,20 @@ internal class RoundedCornerSpanPainter(
     private val horizontalPadding: TextUnit = 0.sp,
     private val verticalPadding: TextUnit = 0.sp,
     private val fullParagraph: Boolean = false,
+    /** The colour of a line drawn around the shape; unspecified draws none. */
+    private val borderColor: Color = Color.Unspecified,
+    private val borderWidth: Dp = 1.dp,
 ) : HyphenSpanPainter {
+
+    /** Fills the shape in [path] and draws its border, each only when it has a colour to show. */
+    private fun DrawScope.paint(path: Path) {
+        if (backgroundColor.isSpecified && backgroundColor != Color.Transparent) {
+            drawPath(path, backgroundColor, style = Fill)
+        }
+        if (borderColor.isSpecified && borderColor != Color.Transparent) {
+            drawPath(path, borderColor, style = Stroke(width = borderWidth.toPx().coerceAtLeast(1f)))
+        }
+    }
 
     override fun DrawScope.draw(layoutResult: TextLayoutResult, sharedPath: Path, contentPaddingPx: Float) {
         draw(layoutResult, sharedPath, contentPaddingPx, layoutResult.layoutInput.text.spanStyles)
@@ -118,14 +139,21 @@ internal class RoundedCornerSpanPainter(
             val endLine = layoutResult.getLineForOffset((end - 1).coerceAtLeast(start))
             val top = layoutResult.getLineTop(startLine) - vPad
             val bottom = layoutResult.getLineBottom(endLine) + vPad
+            // A border is kept inside the editor's side padding, where a fill may run to
+            // the edge: a border that is cut off at the sides is no border.
+            val reach = if (borderColor.isSpecified) {
+                minOf(hPad, contentPaddingPx - borderWidth.toPx().coerceAtLeast(1f)).coerceAtLeast(0f)
+            } else {
+                hPad
+            }
             sharedPath.rewind()
             sharedPath.addRoundRect(
                 RoundRect(
-                    rect = Rect(-hPad, top, layoutResult.size.width.toFloat() + hPad, bottom),
+                    rect = Rect(-reach, top, layoutResult.size.width.toFloat() + reach, bottom),
                     cornerRadius = radius,
                 )
             )
-            drawPath(sharedPath, backgroundColor, style = Fill)
+            paint(sharedPath)
             return
         }
 
@@ -147,13 +175,15 @@ internal class RoundedCornerSpanPainter(
                     bottomRight = if (i == boxes.lastIndex) radius else CornerRadius.Zero,
                 )
             )
-            drawPath(sharedPath, backgroundColor, style = Fill)
+            paint(sharedPath)
         }
     }
 
     override fun DrawScope.drawSlop(contentPaddingPx: Float): DrawSlop {
-        val h = horizontalPadding.toPx()
-        val v = verticalPadding.toPx()
+        // Half of a border lies outside the shape it is drawn around.
+        val border = if (borderColor.isSpecified) borderWidth.toPx().coerceAtLeast(1f) / 2f + 1f else 0f
+        val h = horizontalPadding.toPx() + border
+        val v = verticalPadding.toPx() + border
         return DrawSlop(left = h, top = v, right = h, bottom = v)
     }
 }
@@ -208,6 +238,123 @@ internal class BlockQuoteSpanPainter(
 
     override fun DrawScope.drawSlop(contentPaddingPx: Float): DrawSlop =
         DrawSlop(left = contentPaddingPx, top = 0f, right = contentPaddingPx, bottom = 0f)
+}
+
+/**
+ * Draws the icon of an alert over the one character that keeps room for it at the start of
+ * the alert's first line. The icons are plain outlines, so they need no font and no colour.
+ */
+internal class AlertIconSpanPainter(
+    override val range: TextRange,
+    private val type: AlertType,
+    private val color: Color,
+) : HyphenSpanPainter {
+
+    override fun DrawScope.draw(layoutResult: TextLayoutResult, sharedPath: Path, contentPaddingPx: Float) =
+        draw(layoutResult, sharedPath, contentPaddingPx, emptyList())
+
+    override fun DrawScope.draw(
+        layoutResult: TextLayoutResult,
+        sharedPath: Path,
+        contentPaddingPx: Float,
+        fontSizeSpans: List<AnnotatedString.Range<SpanStyle>>,
+    ) {
+        val textLen = layoutResult.layoutInput.text.length
+        if (textLen == 0) return
+        val at = range.start.coerceIn(0, textLen - 1)
+        val line = layoutResult.getLineForOffset(at)
+        val lineTop = layoutResult.getLineTop(line)
+        val lineBottom = layoutResult.getLineBottom(line)
+        val fontPx = resolveSpanFontSizePx(layoutResult, fontSizeSpans, at, at + 1)
+        // About as tall as a capital letter, and standing on the line the text stands on.
+        val side = if (fontPx != null) fontPx * ICON_SIDE_EM else (lineBottom - lineTop) * 0.6f
+        if (side < MIN_ICON_SIDE_PX) return
+        val bottom = if (fontPx != null) {
+            minOf(lineBottom, layoutResult.getLineBaseline(line) + side * 0.08f)
+        } else {
+            (lineTop + lineBottom + side) / 2f
+        }
+        val edge = layoutResult.getHorizontalPosition(at, usePrimaryDirection = true)
+        val rtl = layoutResult.getParagraphDirection(at) == ResolvedTextDirection.Rtl
+        val left = if (rtl) edge - side else edge
+        val ink = color.takeOrElse { layoutResult.layoutInput.style.color.takeOrElse { Color.Black } }
+        drawAlertIcon(type, left, bottom - side, side, ink, sharedPath)
+    }
+
+    companion object {
+        /** The side of the icon's box, in the size of the text. */
+        const val ICON_SIDE_EM = 0.82f
+        private const val MIN_ICON_SIDE_PX = 4f
+    }
+}
+
+/**
+ * Draws the icon of [type] into the square of [side] pixels at [left], [top].
+ *
+ * Note: an `i` in a circle. Tip: a light bulb. Important: an exclamation mark in a speech
+ * bubble. Warning: one in a triangle. Caution: one in an octagon.
+ */
+private fun DrawScope.drawAlertIcon(type: AlertType, left: Float, top: Float, side: Float, color: Color, path: Path) {
+    val line = (side * 0.09f).coerceAtLeast(1f)
+    val outline = Stroke(width = line, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    fun at(x: Float, y: Float) = Offset(left + x * side, top + y * side)
+    fun stroke(fromX: Float, fromY: Float, toX: Float, toY: Float, width: Float = line) =
+        drawLine(color, at(fromX, fromY), at(toX, toY), strokeWidth = width, cap = StrokeCap.Round)
+    fun dot(x: Float, y: Float) = drawCircle(color, radius = line * 0.8f, center = at(x, y))
+    fun exclamation(top: Float, bottom: Float) {
+        stroke(0.5f, top, 0.5f, bottom - 0.22f, line * 1.15f)
+        dot(0.5f, bottom)
+    }
+    fun shape(vararg points: Float) {
+        path.rewind()
+        path.moveTo(left + points[0] * side, top + points[1] * side)
+        var i = 2
+        while (i < points.size) {
+            path.lineTo(left + points[i] * side, top + points[i + 1] * side)
+            i += 2
+        }
+        path.close()
+        drawPath(path, color, style = outline)
+    }
+    // Shapes are drawn inside the box by half a line, so the outline stays in it.
+    val inset = line / 2f / side
+    when (type) {
+        AlertType.Note -> {
+            drawCircle(color, radius = side / 2f - line / 2f, center = at(0.5f, 0.5f), style = outline)
+            dot(0.5f, 0.29f)
+            stroke(0.5f, 0.47f, 0.5f, 0.73f, line * 1.15f)
+        }
+        AlertType.Tip -> {
+            drawCircle(color, radius = side * 0.37f - line / 2f, center = at(0.5f, 0.37f), style = outline)
+            stroke(0.36f, 0.85f, 0.64f, 0.85f)
+            stroke(0.42f, 0.98f - inset, 0.58f, 0.98f - inset)
+        }
+        AlertType.Important -> {
+            drawRoundRect(
+                color = color,
+                topLeft = at(inset, 0.06f),
+                size = Size(side * (1f - 2f * inset), side * 0.70f),
+                cornerRadius = CornerRadius(side * 0.14f, side * 0.14f),
+                style = outline,
+            )
+            stroke(0.28f, 0.76f, 0.28f, 0.97f - inset)
+            stroke(0.28f, 0.97f - inset, 0.50f, 0.76f)
+            exclamation(0.21f, 0.60f)
+        }
+        AlertType.Warning -> {
+            shape(0.5f, 0.07f, 1f - inset, 0.93f, inset, 0.93f)
+            exclamation(0.38f, 0.78f)
+        }
+        AlertType.Caution -> {
+            val near = 0.30f
+            val far = 1f - near
+            shape(
+                near, inset, far, inset, 1f - inset, near, 1f - inset, far,
+                far, 1f - inset, near, 1f - inset, inset, far, inset, near,
+            )
+            exclamation(0.24f, 0.74f)
+        }
+    }
 }
 
 internal class ThematicBreakSpanPainter(
@@ -325,6 +472,14 @@ private fun DrawScope.computeSpanLineBoxes(
             continue
         }
 
+        // The places of the characters of a right-to-left line may be reported further
+        // right than the line is drawn. The line's own right edge is exact.
+        val shift = if (layoutResult.getParagraphDirection(lineStart) == ResolvedTextDirection.Rtl) {
+            (reportedRightEdge(layoutResult, line) - layoutResult.getLineRight(line)).coerceAtLeast(0f)
+        } else {
+            0f
+        }
+
         if (lastChar - lineStart > 1 &&
             layoutResult.getParagraphDirection(lineStart) == ResolvedTextDirection.Ltr &&
             !containsPotentialBidiChar(layoutText, lineStart, lineEndExcl)
@@ -352,9 +507,9 @@ private fun DrawScope.computeSpanLineBoxes(
                     if (b.right > maxX) maxX = b.right
                 }
             }
-            if (maxX > minX) result += Rect(minX, top, maxX, bottom)
+            if (maxX > minX) result += Rect(minX - shift, top, maxX - shift, bottom)
         } else if (right > left) {
-            result += Rect(left, top, right, bottom)
+            result += Rect(left - shift, top, right - shift, bottom)
         }
     }
     return result
@@ -402,4 +557,26 @@ private fun DrawScope.resolveSpanFontSizePx(
         }
     }
     return maxSpanPx ?: basePx
+}
+
+/**
+ * The right edge of a right-to-left [line] as the places of its characters give it: the
+ * right side of its first character, or of the number it starts with, which is written
+ * left to right.
+ *
+ * On desktop the places of the characters of such a line are reported further right than
+ * the line is drawn, by the width of what hangs at its end. The difference between this
+ * edge and the line's own right edge, which is exact, is that shift.
+ */
+internal fun reportedRightEdge(layoutResult: TextLayoutResult, line: Int): Float {
+    val start = layoutResult.getLineStart(line)
+    val end = layoutResult.getLineEnd(line, visibleEnd = true)
+    var edge = layoutResult.getBoundingBox(start).right
+    var index = start
+    while (index < end && layoutResult.getBidiRunDirection(index) == ResolvedTextDirection.Ltr) {
+        edge = maxOf(edge, layoutResult.getBoundingBox(index).right)
+        index++
+    }
+    if (index < end) edge = maxOf(edge, layoutResult.getBoundingBox(index).right)
+    return edge
 }

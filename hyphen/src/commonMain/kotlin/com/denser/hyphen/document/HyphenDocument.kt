@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
+import com.denser.hyphen.markdown.References
+import com.denser.hyphen.model.NoteReferences
 import com.denser.hyphen.markdown.MarkdownProcessor
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.model.TriggerConfig
@@ -103,19 +105,72 @@ class HyphenDocument(
         val section = sections[index]
         section.state?.let { return it }
         val source = section.source ?: ""
-        val state = HyphenTextState("", triggerConfigs, sectionFormat, null)
+        val state = HyphenTextState("", triggerConfigs, sectionFormat, null, startsNote = isFirst(section))
         state.setMarkdownAsync(source)
         // Someone may have read the section, or joined it to another, in the meantime.
         section.state?.let { return it }
         if (sections.none { it === section }) return section(index.coerceAtMost(sections.lastIndex))
         adopt(section, state)
+        state.setStartsNote(isFirst(section))
         return state
     }
 
     private fun stateOf(section: Section): HyphenTextState =
-        section.state ?: HyphenTextState(section.source ?: "", triggerConfigs, sectionFormat, null).also { adopt(section, it) }
+        section.state ?: HyphenTextState(section.source ?: "", triggerConfigs, sectionFormat, null, startsNote = isFirst(section))
+            .also { adopt(section, it) }
+
+    /** What [shareReferences] last gave every section. */
+    var noteReferences: NoteReferences = NoteReferences.None
+        private set
+
+    /**
+     * Collects the link definitions and footnotes of the whole note and gives them to every
+     * section, so that a reference finds a definition that stands in another section and
+     * footnotes are numbered through the note. A section that is not read yet is read only
+     * when its text has a `[` in it.
+     *
+     * Call it after loading and after an edit that may have changed a definition or a
+     * footnote. Sections made later by a join or a cut are given the same until it is
+     * called again. It changes how references are drawn and nothing else: the text, the
+     * styles and the saved file do not depend on it.
+     */
+    fun shareReferences(): NoteReferences {
+        val parts = ArrayList<References.Own>(sections.size)
+        for (section in sections) {
+            val unread = section.source
+            if (section.state == null && unread != null && !References.mayHoldOne(unread)) continue
+            parts += stateOf(section).ownReferences()
+        }
+        val shared = References.ofNote(parts)
+        noteReferences = shared
+        for (section in sections) section.state?.noteReferences = shared
+        return shared
+    }
+
+    /**
+     * Where the footnote at [offset] of section [index] leads, in any section: from a
+     * reference to the start of its definition, and from a definition to the first
+     * reference to it. Null when there is no footnote there or it has no other end.
+     */
+    fun footnoteCounterpart(index: Int, offset: Int): SectionCaret? {
+        val from = section(index).footnotes.firstOrNull { offset >= it.start && offset <= it.end } ?: return null
+        val label = NoteReferences.normalizedLabel(from.label)
+        for (i in sections.indices) {
+            val unread = sections[i].source
+            if (sections[i].state == null && unread != null && !References.mayHoldOne(unread)) continue
+            val other = stateOf(sections[i]).footnotes.firstOrNull {
+                it.isDefinition != from.isDefinition && NoteReferences.normalizedLabel(it.label) == label
+            } ?: continue
+            return SectionCaret(i, other.start)
+        }
+        return null
+    }
+
+    /** Front matter is read only in the first section: only there does the note start. */
+    private fun isFirst(section: Section): Boolean = sections.firstOrNull() === section
 
     private fun adopt(section: Section, state: HyphenTextState) {
+        state.noteReferences = noteReferences
         state.historyEnabled = false
         state.onCheckpoint = { snapshot, force -> checkpoint(section, snapshot, force) }
         state.onUndo = { undo() }
@@ -230,6 +285,9 @@ class HyphenDocument(
                 join(at - 1, at, at, steps)
                 at--
             }
+            // Every round but the last joins at least two sections into one, so there are
+            // never more rounds than there were sections to begin with.
+            val mostRounds = sections.size
             var rounds = 0
             while (true) {
                 val state = stateOf(sections[at])
@@ -239,17 +297,19 @@ class HyphenDocument(
                 edit(state, shift)
 
                 val open = at < sections.lastIndex && state.endsInAnOpenBlock()
+                val commentFrom = commentOpenedBefore(at)
+                val commentTo = if (open) at else commentClosedAfter(at)
                 val brokenBefore = at > 0 && !isSeam(sections[at - 1], sections[at])
                 val brokenAfter = !open && at < sections.lastIndex && !isSeam(sections[at], sections[at + 1])
-                if (!open && !brokenBefore && !brokenAfter) break
-                if (rounds++ > sections.size) break
+                if (!open && !brokenBefore && !brokenAfter && commentFrom == at && commentTo == at) break
+                if (rounds++ > mostRounds) break
 
                 state.restore(before)
                 state.pendingOverrides = styles
                 while (steps.size > stepsBefore) steps.removeAt(steps.lastIndex)
-                val from = if (brokenBefore) at - 1 else at
-                val to = if (open) sections.lastIndex else if (brokenAfter) at + 1 else at
-                if (brokenBefore) shift += stateOf(sections[at - 1]).text.length
+                val from = minOf(if (brokenBefore) at - 1 else at, commentFrom)
+                val to = maxOf(if (open) sections.lastIndex else if (brokenAfter) at + 1 else at, commentTo)
+                for (index in from until at) shift += stateOf(sections[index]).text.length
                 join(from, to, at, steps)
                 at = from
             }
@@ -290,15 +350,18 @@ class HyphenDocument(
     fun settle(index: Int): Int {
         val steps = ArrayList<Step>()
         var at = index.coerceIn(0, sections.lastIndex)
+        val mostRounds = sections.size + 1
         var rounds = 0
-        while (rounds++ <= sections.size + 1) {
+        while (rounds++ <= mostRounds) {
             val state = sections[at].state ?: break
             val open = at < sections.lastIndex && state.endsInAnOpenBlock()
+            val commentFrom = commentOpenedBefore(at)
+            val commentTo = if (open) at else commentClosedAfter(at)
             val brokenBefore = at > 0 && !isSeam(sections[at - 1], sections[at])
             val brokenAfter = !open && at < sections.lastIndex && !isSeam(sections[at], sections[at + 1])
-            if (!open && !brokenBefore && !brokenAfter) break
-            val from = if (brokenBefore) at - 1 else at
-            val to = if (open) sections.lastIndex else if (brokenAfter) at + 1 else at
+            if (!open && !brokenBefore && !brokenAfter && commentFrom == at && commentTo == at) break
+            val from = minOf(if (brokenBefore) at - 1 else at, commentFrom)
+            val to = maxOf(if (open) sections.lastIndex else if (brokenAfter) at + 1 else at, commentTo)
             join(from, to, at, steps)
             at = from
             stateOf(sections[at]).rereadBlocks()
@@ -306,6 +369,44 @@ class HyphenDocument(
         at = cutIfLong(at, steps)
         commit(steps)
         return at
+    }
+
+    /**
+     * The section that a comment reaching into section [at] starts in; [at] itself when
+     * there is none.
+     *
+     * A comment runs from one `%%` to the next, wherever that is. While no `%%` follows
+     * it, a `%%` is two characters of text, and a section can end with one. Once section
+     * [at] has a `%%`, the nearest one before it with such a `%%` left over starts a
+     * comment that ends here, and the sections from there to here are one.
+     */
+    private fun commentOpenedBefore(at: Int): Int {
+        if (at == 0 || !holdsACommentMark(sections[at])) return at
+        for (index in at - 1 downTo 0) {
+            if (!holdsACommentMark(sections[index])) continue
+            return if (hasAnOpenComment(sections[index])) index else at
+        }
+        return at
+    }
+
+    /** The section that a comment left open in section [at] ends in; [at] itself when there is none. */
+    private fun commentClosedAfter(at: Int): Int {
+        if (at >= sections.lastIndex || !hasAnOpenComment(sections[at])) return at
+        for (index in at + 1..sections.lastIndex) if (holdsACommentMark(sections[index])) return index
+        return at
+    }
+
+    private fun holdsACommentMark(section: Section): Boolean =
+        section.state?.holdsACommentMark() ?: ((section.source ?: "").indexOf("%%") != -1)
+
+    private fun hasAnOpenComment(section: Section): Boolean {
+        section.state?.let { return it.hasAnOpenComment() }
+        val source = section.source ?: return false
+        if (source.indexOf("%%") == -1) return false
+        return MarkdownProcessor.hasOpenComment(
+            source,
+            if (isFirst(section)) MarkdownProcessor.Escapes.FromFile.atNoteStart() else MarkdownProcessor.Escapes.FromFile,
+        )
     }
 
     /** True when the cut between [before] and [after] still holds. */
@@ -373,11 +474,12 @@ class HyphenDocument(
         val state = HyphenTextState(
             "", triggerConfigs, sectionFormat,
             StateParts(text.toString(), SpanManager.consolidateSpans(spans), ledger ?: BlockLedger.edited("", sectionFormat), selection),
+            startsNote = isFirst(members[0]),
         )
         state.pendingOverrides = pendingStyles
         adopt(merged, state)
         replace(from, members.size, listOf(merged))
-        steps.add(Restructured(members, listOf(merged)))
+        steps.add(Restructured(members, listOf(merged), members.getOrElse(caretOwner - from) { members[0] }, merged))
     }
 
     /** Cuts section [index] when it has grown past twice the size. Returns the part with the caret. */
@@ -404,7 +506,8 @@ class HyphenDocument(
             val caret = parts.selection.start
             val holdsCaret = caret >= pieceStart && (caret < end || end == parts.text.length)
             val selection = if (holdsCaret) {
-                TextRange(caret - pieceStart, (parts.selection.end - pieceStart).coerceIn(caret - pieceStart, end - pieceStart))
+                // The other end is kept on its own side: a selection made backwards stays one.
+                TextRange(caret - pieceStart, (parts.selection.end - pieceStart).coerceIn(0, end - pieceStart))
             } else {
                 TextRange(0)
             }
@@ -412,6 +515,7 @@ class HyphenDocument(
             val pieceState = HyphenTextState(
                 "", triggerConfigs, sectionFormat,
                 StateParts(parts.text.substring(pieceStart, end), SpanManager.consolidateSpans(inside), ledger, selection),
+                startsNote = pieceStart == 0 && state.startsNote,
             )
             if (holdsCaret) {
                 caretPiece = pieces.size
@@ -433,7 +537,7 @@ class HyphenDocument(
         if (pieces.isEmpty()) return index
         close(parts.text.length, rest)
         replace(index, 1, pieces)
-        steps.add(Restructured(listOf(section), pieces))
+        steps.add(Restructured(listOf(section), pieces, section, pieces[caretPiece]))
         return index + caretPiece
     }
 
@@ -441,13 +545,25 @@ class HyphenDocument(
         repeat(count) { sections.removeAt(at) }
         sections.addAll(at, with)
         structureVersion++
+        // Whichever section is first now starts the note, and no other does.
+        for ((index, section) in sections.withIndex()) section.state?.setStartsNote(index == 0)
     }
 
     // ---- undo ---------------------------------------------------------------------------
 
     private sealed class Step
     private class Edited(val section: Section, val before: HyphenSnapshot) : Step()
-    private class Restructured(val removed: List<Section>, val added: List<Section>) : Step()
+
+    /**
+     * Sections [removed] gave way to [added]. The caret was in [removedOwner] before and in
+     * [addedOwner] after, so that taking the step back puts it where it was.
+     */
+    private class Restructured(
+        val removed: List<Section>,
+        val added: List<Section>,
+        val removedOwner: Section,
+        val addedOwner: Section,
+    ) : Step()
 
     private val undoSteps = ArrayList<List<Step>>()
     private val redoSteps = ArrayList<List<Step>>()
@@ -554,8 +670,8 @@ class HyphenDocument(
                         val at = sections.indexOfFirst { it === step.added.first() }
                         if (at != -1) {
                             replace(at, step.added.size, step.removed)
-                            inverse.add(Restructured(step.added, step.removed))
-                            if (touched == null || step.added.any { it === touched }) touched = step.removed.first()
+                            inverse.add(Restructured(step.added, step.removed, step.addedOwner, step.removedOwner))
+                            if (touched == null || step.added.any { it === touched }) touched = step.removedOwner
                         }
                     }
                 }

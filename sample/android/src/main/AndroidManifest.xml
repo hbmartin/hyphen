@@ -23,6 +23,25 @@
             </intent-filter>
         </activity>
 
+        <!-- A stand-in for an e-ink editor app: black on white, nothing that moves by itself. -->
+        <activity
+            android:name=".android.eink.EinkEditorActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|fontScale|density"
+            android:exported="true"
+            android:label="@string/eink_name"
+            android:theme="@style/Theme.Hyphen.Eink"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Lets the benchmark module read timings from a build that is not debuggable. -->
+        <profileable
+            android:shell="true"
+            tools:targetApi="29" />
+
     </application>
 
 </manifest>

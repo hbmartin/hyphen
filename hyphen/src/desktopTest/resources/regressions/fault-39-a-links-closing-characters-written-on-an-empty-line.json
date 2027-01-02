@@ -1,0 +1,13 @@
+{
+  "id": "fault-39-a-links-closing-characters-written-on-an-empty-line",
+  "foundBy": "the section model test, once www addresses were links (seed 20260201, case 4791)",
+  "rule": "MatchesFreshLoad",
+  "kind": "save",
+  "note": "A link that keeps the characters it had in the file (here a title) was written exactly around its text. After an edit that left a line end as the last character of the link, the closing `](u \"t\")` was written on the line below, which was the empty line between the list and the paragraph. The file then had no empty line there: to any other reader the paragraph was part of the list item, and a note held in sections was cut inside a block. The editor read the file back as the same text, so no rule saw it. Markers are now written around a line end only where the file had them so; a line end that an edit puts at the edge of a style is left outside them.",
+  "userReachable": "yes",
+  "source": "* [ab cd](u \"t\") x\n\npara\n\n* z\n",
+  "expectedSave": "* [ab](u \"t\")\n\npara\n\n* z\n",
+  "script": [
+    "replace 4 10 \"\\n\""
+  ]
+}

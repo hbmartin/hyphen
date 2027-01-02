@@ -92,10 +92,13 @@ class RawBlockEditTest {
     }
 
     @Test
-    fun togglingACheckboxLineInsideAFenceIsSaved() {
+    fun theCheckboxKeyLeavesALineOfCodeThatReadsLikeATaskItem() {
+        // The key used to tick the line, which changed the code. A line of a code block
+        // is no task item, whatever it reads like.
         val state = edited("```\n- [ ] a\n```\n", Edit.ToggleCheckbox(6))
-        assertEquals("```\n- [x] a\n```\n", state.toMarkdown())
-        assertEquals(listOf("```\n- [x] a\n```"), rawBlocks(state))
+        assertEquals("```\n- [ ] a\n```\n", state.toMarkdown())
+        assertEquals(listOf("```\n- [ ] a\n```"), rawBlocks(state))
+        assertNull(EditorRules.staleRawBlock(state))
     }
 
     @Test

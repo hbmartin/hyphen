@@ -12,6 +12,8 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -22,6 +24,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -48,6 +51,7 @@ import com.denser.hyphen.ui.internal.HyphenOutputTransformation
 import com.denser.hyphen.ui.internal.InlineContentHost
 import com.denser.hyphen.ui.internal.SpanPainterHolder
 import com.denser.hyphen.ui.internal.drawSpanPainters
+import com.denser.hyphen.ui.internal.drawSteadyCaret
 import com.denser.hyphen.ui.internal.writePlainTextClipboard
 import com.denser.hyphen.model.TriggerState
 import com.denser.hyphen.ui.internal.handleHardwareKeyEvent
@@ -89,6 +93,9 @@ import kotlinx.coroutines.launch
  * @param scrollState Scroll state for the field content.
  * @param interactionSource Optional hoisted [MutableInteractionSource].
  * @param cursorBrush [Brush] used to paint the cursor.
+ * @param cursorBlink Whether the cursor blinks. Turn it off where every change of the screen
+ *   is a visible refresh, as on e-ink: the cursor is then drawn steadily, and an idle editor
+ *   does not change the screen at all.
  * @param decorator Optional [TextFieldDecorator] for Material3 decorations.
  * @param onTextLayout Callback invoked on text layout recalculation.
  * @param clipboardLabel Label attached to clipboard entries on copy/cut.
@@ -130,6 +137,7 @@ fun HyphenBasicTextEditor(
     layoutDirection: LayoutDirection? = null,
     onTextChange: ((String) -> Unit)? = null,
     onMarkdownChange: ((String) -> Unit)? = null,
+    cursorBlink: Boolean = true,
 ) {
     val rawClipboard = LocalClipboard.current
     val customClipboard = rememberMarkdownClipboard(state, clipboardLabel, styleConfig.lists.bullet.marker)
@@ -194,9 +202,12 @@ fun HyphenBasicTextEditor(
                 initialSingleLine = isSingleLine,
             )
         }
+        val focusRequester = remember { FocusRequester() }
+        val windowFocused = LocalWindowInfo.current.isWindowFocused
         SideEffect {
             outputTransformation.styleConfig = styleConfig
             outputTransformation.isSingleLine = isSingleLine
+            state.tablesAreGrids = styleConfig.tables.showGrid && !isSingleLine
         }
 
         val wrappedDecorator = TextFieldDecorator { innerTextField ->
@@ -216,9 +227,27 @@ fun HyphenBasicTextEditor(
                     triggerPopup = triggerPopup,
                     showDefaultSuggestionsPopup = showDefaultSuggestionsPopup,
                     textStyle = effectiveTextStyle,
+                    styleConfig = styleConfig,
+                    requestFocus = { focusRequester.requestFocus() },
                     modifier = Modifier
                         .clipToBounds()
                         .drawSpanPainters(painterHolder, { textLayoutResult }, scrollState, horizontalPadding, isSingleLine)
+                        .then(
+                            if (cursorBlink) {
+                                Modifier
+                            } else {
+                                Modifier.drawSteadyCaret(
+                                    state = state,
+                                    holder = painterHolder,
+                                    textLayoutResult = { textLayoutResult },
+                                    scrollState = scrollState,
+                                    brush = cursorBrush,
+                                    shown = canEdit && windowFocused,
+                                    horizontalPadding = horizontalPadding,
+                                    isSingleLine = isSingleLine,
+                                )
+                            }
+                        )
                         .padding(horizontal = horizontalPadding),
                 ) {
                     innerTextField()
@@ -237,6 +266,7 @@ fun HyphenBasicTextEditor(
         BasicTextField(
             state = state.textFieldState,
             modifier = modifier
+                .focusRequester(focusRequester)
                 .onPreviewKeyEvent { event ->
                     isPrimaryModifierPressed = enabled && (event.isCtrlPressed || event.isMetaPressed)
                     handleHardwareKeyEvent(
@@ -258,7 +288,8 @@ fun HyphenBasicTextEditor(
             lineLimits = lineLimits,
             scrollState = scrollState,
             interactionSource = interactionSource,
-            cursorBrush = cursorBrush,
+            // A steady cursor is drawn by the editor: the field's own always blinks.
+            cursorBrush = if (cursorBlink) cursorBrush else SolidColor(Color.Unspecified),
             decorator = wrappedDecorator,
             onTextLayout = { getResult ->
                 textLayoutResult = getResult()

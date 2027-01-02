@@ -4,6 +4,7 @@ import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.model.SpanOrigin
 import com.denser.hyphen.model.StyleSets
+import com.denser.hyphen.state.BlockStyleManager
 
 object MarkdownSerializer {
     private class Insertion(
@@ -205,12 +206,13 @@ object MarkdownSerializer {
 
             /** Adds the markers of the part of the span from [from] to [to]. */
             fun place(from: Int, to: Int, whole: Boolean) {
-                // The markers of a style made in the editor are never written around a line
-                // end at either edge of it: `<u>line\n</u>` puts the closing tag on the
-                // line below, and if that line was empty the two paragraphs are one in the
-                // file. A style read from a file that had it so keeps its place.
+                // Markers are not written around a line end at either edge of a style:
+                // `<u>line\n</u>` puts the closing tag on the line below, and if that line
+                // was empty the two paragraphs are one in the file. Only a style read from
+                // a file that had it so keeps its place. A link that keeps its title from
+                // the file does not: an edit can have put the line end at its edge.
                 val asStyled = placement == Placement.AsStyled &&
-                    (span.origin != null || !hasLineEndAtAnEdge(span.style, text, from, to))
+                    (span.origin?.aroundLineEnds == true || !hasLineEndAtAnEdge(span.style, text, from, to))
                 if (asStyled || !needsPieces(span.style, text, from, to)) {
                     val markers = markersFor(span, text, from, to, choice) ?: return
                     val at = if (whole) span.start else from
@@ -416,11 +418,8 @@ object MarkdownSerializer {
             }
             var from = pieceStart
             var to = if (cut == -1) end else cut
-            val lineStart = lineStartOf(text, from)
-            if (lines.isBlockLine(lineStart)) {
-                val content = contentStartOfLine(text, lineStart)
-                if (from < content) from = minOf(content, to)
-            }
+            val content = lines.contentStart(text, lineStartOf(text, from))
+            if (from < content) from = minOf(content, to)
             if (touches) {
                 while (from < to && text[from].isWhitespace()) from++
                 while (to > from && text[to - 1].isWhitespace()) to--
@@ -469,6 +468,10 @@ object MarkdownSerializer {
     internal class LineStyles(spans: List<MarkupStyleRange>) {
         private val blockStarts: IntArray
         private val blockReach: IntArray
+        private val quoteStarts: IntArray
+        private val quoteReach: IntArray
+        private val itemStarts: IntArray
+        private val itemReach: IntArray
         private val headingStarts: IntArray
         private val headingReach: IntArray
 
@@ -476,6 +479,12 @@ object MarkdownSerializer {
             val blocks = spans.filter { it.style in StyleSets.allBlock }.sortedBy { it.start }
             blockStarts = IntArray(blocks.size) { blocks[it].start }
             blockReach = reach(blocks)
+            val quotes = blocks.filter { it.style is MarkupStyle.Blockquote }
+            quoteStarts = IntArray(quotes.size) { quotes[it].start }
+            quoteReach = reach(quotes)
+            val items = blocks.filter { it.style !is MarkupStyle.Blockquote }
+            itemStarts = IntArray(items.size) { items[it].start }
+            itemReach = reach(items)
             val headings = spans.filter { it.style in StyleSets.allHeadings }.sortedBy { it.start }
             headingStarts = IntArray(headings.size) { headings[it].start }
             headingReach = reach(headings)
@@ -508,11 +517,31 @@ object MarkdownSerializer {
         /** True when the line starting at [lineStart] is a list item, a checkbox item or a quote. */
         fun isBlockLine(lineStart: Int): Boolean = covers(blockStarts, blockReach, lineStart)
 
+        /**
+         * Where the text of the line starting at [lineStart] starts: after the markers it
+         * has as a quote, a list item or a task item, and at [lineStart] when it is none.
+         *
+         * A quote line holds a list item only where a style says so. `> 1. x` with no
+         * item is the text `1. x` in a quote, which a style can start with: bold, it is
+         * written `> **1. x**`, and no marker of a style goes after the number.
+         */
+        fun contentStart(text: CharSequence, lineStart: Int): Int {
+            if (covers(quoteStarts, quoteReach, lineStart)) {
+                val lineEnd = lineEndOf(text, lineStart)
+                val after = lineStart + BlockStyleManager.quoteLeadLength(text, lineStart, lineEnd)
+                if (after == lineStart) return contentStartOfLine(text, lineStart)
+                val item = after + BlockStyleManager.leadingIndentLength(text, after, lineEnd)
+                return if (item < lineEnd && covers(itemStarts, itemReach, item)) contentStartOfLine(text, lineStart) else after
+            }
+            return if (covers(itemStarts, itemReach, lineStart)) contentStartOfLine(text, lineStart) else lineStart
+        }
+
         private fun isHeadingLine(text: CharSequence, lineStart: Int): Boolean {
             if (headingStarts.isEmpty()) return false
             val lineEnd = lineEndOf(text, lineStart)
-            // A heading covers its line; an empty line cannot be one.
-            return lineStart < lineEnd && covers(headingStarts, headingReach, lineStart)
+            // A heading reaches the end of its line, and starts after the markers of a
+            // quote or a list item when its line has them. An empty line cannot be one.
+            return lineStart < lineEnd && covers(headingStarts, headingReach, lineEnd - 1)
         }
 
         /** True when a style cannot run on across the line end at [newline]. */
@@ -571,6 +600,9 @@ object MarkdownSerializer {
             i++
             skipSpaces()
         }
+        // A marker the editor knows, with its checkbox wherever that stands after it.
+        val item = if (i < lineEnd && text[i] != '•') BlockStyleManager.listPrefix(text, i, lineEnd) else null
+        if (item != null) return i + item.length
         if (i + 1 < lineEnd && (text[i] == '-' || text[i] == '*' || text[i] == '+') && (text[i + 1] == ' ' || text[i + 1] == '\t')) {
             i += 2
         } else {
@@ -617,9 +649,19 @@ object MarkdownSerializer {
         val origin = span.origin ?: return span
         val start = span.start.coerceIn(0, text.length)
         val end = span.end.coerceIn(start, text.length)
-        val keeps = originFits(span.style, origin, text, start, end) &&
-            (origin != defaultMarkers(span.style, text, start, end) || hasLineEndAtAnEdge(span.style, text, start, end))
-        return if (keeps) span else span.copy(origin = null)
+        if (!originFits(span.style, origin, text, start, end)) return span.copy(origin = null)
+        // That the file had the markers around a line end says nothing once no line end is
+        // at an edge of the text.
+        val used = if (origin.aroundLineEnds && !hasLineEndAtAnEdge(span.style, text, start, end)) {
+            origin.copy(aroundLineEnds = false)
+        } else {
+            origin
+        }
+        return when {
+            used == defaultMarkers(span.style, text, start, end) -> span.copy(origin = null)
+            used != origin -> span.copy(origin = used)
+            else -> span
+        }
     }
 
     /** The markers the editor writes for [style] by itself. */
@@ -645,7 +687,7 @@ object MarkdownSerializer {
         is MarkupStyle.H5 -> H5
         is MarkupStyle.H6 -> H6
         is MarkupStyle.Link ->
-            if (isBareAutolinkUrl(style.url) && regionEquals(text, start, end, style.url)) null
+            if (Addresses.bareAddressOf(text, start, end) == style.url) null
             else SpanOrigin("[", "](${style.url})")
         is MarkupStyle.Mention ->
             if (style.id.any { it.isWhitespace() }) SpanOrigin("[", "](<${style.scheme}:${style.id}>)")
@@ -662,7 +704,7 @@ object MarkdownSerializer {
         return when (style) {
             is MarkupStyle.InlineCode -> codeMarkersFit(origin, text, start, end)
             // <address>: only while the text is still the address itself.
-            is MarkupStyle.Link -> origin.open != "<" || regionEquals(text, start, end, style.url)
+            is MarkupStyle.Link -> origin.open != "<" || Addresses.angleAddressOf(text, start, end) == style.url
             else -> true
         }
     }
@@ -738,8 +780,17 @@ object MarkdownSerializer {
         return "`".repeat(maxRun + 1)
     }
 
-    /** True for an address the serializer writes as a bare URL when the link text equals it. */
-    internal fun isBareAutolinkUrl(url: String): Boolean =
-        (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) &&
-            url.none { it.isWhitespace() }
+    /**
+     * True when the link [span] is one because of its text: an address with nothing around
+     * it or in angle brackets, whose text still spells where it goes.
+     */
+    internal fun isAddressByItsText(span: MarkupStyleRange, text: CharSequence): Boolean {
+        val url = (span.style as? MarkupStyle.Link)?.url ?: return false
+        val origin = span.origin
+        return when {
+            origin == null -> Addresses.bareAddressOf(text, span.start, span.end) == url
+            origin.open == "<" -> Addresses.angleAddressOf(text, span.start, span.end) == url
+            else -> false
+        }
+    }
 }

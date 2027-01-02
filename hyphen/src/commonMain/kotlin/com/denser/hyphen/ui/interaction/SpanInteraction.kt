@@ -8,7 +8,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import com.denser.hyphen.markdown.RawRegions
 import com.denser.hyphen.markdown.isHorizontalRule
+import com.denser.hyphen.model.MarkdownTable
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.model.SpanInputDevice
@@ -37,7 +39,30 @@ enum class PassthroughKind {
     BadgeLink,
     HorizontalRule,
     HtmlBlock,
+
+    /** The definition of a link label: `[label]: address`. */
     ReferenceLink,
+
+    /**
+     * A piece written as a reference link: `[text][label]`, `[text][]` or `[label]`. Whether
+     * a definition is found for it is told by [HyphenPassthroughScope.referenceUrl].
+     */
+    Reference,
+
+    /** `[^label]`: a footnote reference, or the start of a footnote's definition. */
+    Footnote,
+
+    /** The settings between two lines of `---` at the start of a note. */
+    FrontMatter,
+
+    /** `[[Page]]` or `[[Page|shown text]]`. */
+    WikiLink,
+
+    /** `![[picture.png]]` or `![[Another note]]`. */
+    Embed,
+
+    /** The text between two `%%`. */
+    Comment,
     Other,
 }
 
@@ -197,11 +222,38 @@ class HyphenPassthroughScope internal constructor(
     onDismiss: () -> Unit,
     onOpenOverlay: () -> Unit,
     onCopyText: (label: String, text: String) -> Unit,
+    private val onFollowUrl: (String) -> Unit = {},
 ) : HyphenSpanScope<MarkupStyle.Passthrough>(
     span, style, displayText, rawMarkdown, overlappingSpans, trigger, inputDevice,
     isReadOnly, anchor, state, onDismiss, onOpenOverlay, onCopyText,
 ) {
     val kind: PassthroughKind get() = classifyPassthrough(rawMarkdown)
+
+    /** The address this piece leads to when it is a reference link whose definition is found, else null. */
+    val referenceUrl: String?
+        get() = state.referenceLinks.firstOrNull { it.start == span.start && it.end == span.end }?.url
+
+    /** Opens [referenceUrl] the way a link is opened. False when this piece is no such link. */
+    fun followReference(): Boolean {
+        val url = referenceUrl?.takeIf { it.isNotBlank() } ?: return false
+        onFollowUrl(url)
+        return true
+    }
+
+    /**
+     * Where this piece leads when it is a footnote: from a reference to its definition, from
+     * a definition to the first reference. Null when it is no footnote, or the other end is
+     * in another section of a long note.
+     */
+    val footnoteCounterpart: Int? get() = state.footnoteCounterpart(span.start)
+
+    /** Moves the caret to [footnoteCounterpart]. False when there is none. */
+    fun jumpToFootnote(): Boolean {
+        val target = footnoteCounterpart ?: return false
+        state.moveCaretTo(target)
+        dismiss()
+        return true
+    }
 
     fun copyRaw() = copy(text = rawMarkdown, label = "Markdown")
 }
@@ -370,7 +422,7 @@ internal fun createSpanScope(
         )
         is MarkupStyle.Passthrough -> HyphenPassthroughScope(
             span, style, displayText, rawMarkdown, overlappingSpans, trigger, inputDevice,
-            isReadOnly, anchor, state, onDismiss, onOpenOverlay, onCopyText,
+            isReadOnly, anchor, state, onDismiss, onOpenOverlay, onCopyText, onFollowUrl,
         )
         else -> HyphenGenericSpanScope(
             span, style, displayText, rawMarkdown, overlappingSpans, trigger, inputDevice,
@@ -382,12 +434,20 @@ internal fun createSpanScope(
 internal fun classifyPassthrough(rawMarkdown: String): PassthroughKind {
     val trimmed = rawMarkdown.trimStart()
     return when {
+        RawRegions.isComment(rawMarkdown) -> PassthroughKind.Comment
+        rawMarkdown.startsWith("![[") && rawMarkdown.endsWith("]]") -> PassthroughKind.Embed
+        rawMarkdown.startsWith("[[") && rawMarkdown.endsWith("]]") && !rawMarkdown.contains('\n') -> PassthroughKind.WikiLink
+        rawMarkdown.startsWith("---") && RawRegions.frontMatterEnd(rawMarkdown) == rawMarkdown.length -> PassthroughKind.FrontMatter
         trimmed.startsWith("```") || trimmed.startsWith("~~~") -> PassthroughKind.CodeFence
-        trimmed.startsWith("|") -> PassthroughKind.Table
+        trimmed.startsWith("|") || MarkdownTable.looksLikeOne(rawMarkdown) -> PassthroughKind.Table
         trimmed.startsWith("[![") -> PassthroughKind.BadgeLink
         trimmed.startsWith("![") -> PassthroughKind.Image
         trimmed.startsWith("<") -> PassthroughKind.HtmlBlock
+        trimmed.startsWith("[^") && trimmed.length > 3 && !trimmed.startsWith("[^]") &&
+            (trimmed.endsWith("]") || trimmed.contains("]:")) && trimmed.indexOf(']') == trimmed.lastIndexOf(']') ->
+            PassthroughKind.Footnote
         trimmed.startsWith("[") && trimmed.contains("]:") -> PassthroughKind.ReferenceLink
+        trimmed.startsWith("[") && trimmed.endsWith("]") && trimmed.length > 2 -> PassthroughKind.Reference
         isHorizontalRule(trimmed) -> PassthroughKind.HorizontalRule
         else -> PassthroughKind.Other
     }

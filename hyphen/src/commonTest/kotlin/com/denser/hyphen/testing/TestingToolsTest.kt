@@ -1,5 +1,6 @@
 package com.denser.hyphen.testing
 
+import com.denser.hyphen.document.HyphenDocument
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -90,5 +91,47 @@ class TestingToolsTest {
         assertEquals(listOf(Rule.SaveReopenSaveStable), unstable.brokenRules())
         val crashed = OpenSaveResult("a\n", IllegalStateException("x"), "open", null, null)
         assertEquals(listOf(Rule.NoThrow), crashed.brokenRules())
+    }
+
+    @Test
+    fun aScriptIsCheckedForWhatItsFileSavesAsBeforeAnyEdit() {
+        val all = Rule.entries.toSet()
+        assertNull(EditorRules.firstSaveViolation("__bold__\n", "__bold__\n", SaveMode.Normal, all))
+
+        val changed = EditorRules.firstSaveViolation("__bold__\n", "**bold**\n", SaveMode.Normal, all)
+        assertEquals(Rule.OpenSaveIdentical, changed?.rule)
+        assertEquals(-1, changed?.step)
+        assertEquals("first-save", changed?.kind)
+
+        // Only when the rule is asked for, and only for the save a user gets.
+        assertNull(EditorRules.firstSaveViolation("__bold__\n", "**bold**\n", SaveMode.Normal, all - Rule.OpenSaveIdentical))
+        assertNull(EditorRules.firstSaveViolation("__bold__\n", "**bold**\n", SaveMode.Forced, all))
+
+        // And it is part of a script's check: these files come back as they are.
+        for (source in listOf("__bold__ and *em*\n", "* item\r\n* two\r\n", "Title\n=====\n\n1) a\n")) {
+            assertNull(EditorRules.checkScript(source, emptyList(), SaveMode.Normal, setOf(Rule.OpenSaveIdentical)), source)
+        }
+    }
+
+    @Test
+    fun theSectionModelPlacesASelectionWhereTheScriptPutsIt() {
+        val source = "one\n\ntwo\n"
+        fun place(edit: Edit) = SectionModel.place(edit, EditorDriver(source), HyphenDocument(source, sectionSize = 1))
+
+        // In the second section, which starts at 5.
+        place(Edit.Select(6, 7)).let {
+            assertEquals(Edit.Select(6, 7), it.global)
+            assertEquals(1, it.section)
+            assertEquals(Edit.Select(1, 2), it.local)
+        }
+        // Made backwards: the same two places.
+        assertEquals(Edit.Select(6, 8), place(Edit.Select(8, 6)).global)
+        // A selection does not reach into the next section: it stops before the last
+        // place of its own, which is the first place of the next.
+        place(Edit.Select(2, 8)).let {
+            assertEquals(Edit.Select(2, 4), it.global)
+            assertEquals(0, it.section)
+            assertEquals(Edit.Select(2, 4), it.local)
+        }
     }
 }

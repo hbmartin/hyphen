@@ -40,8 +40,17 @@ class HtmlOracleTest {
         // The file closes one emphasis and opens the next with nothing between them.
         same("*a**b*\n".let { "_a_*b*\n" }, "*ab*\n")
         same("**a**__b__\n", "**ab**\n")
-        same("~~a~~~~b~~\n".let { "<del>a</del><del>b</del>\n" }, "<del>ab</del>\n")
         assertEquals("<p><em>ab</em></p>\n", HtmlOracle.meaning("_a_*b*\n"))
+        // Inside another style too.
+        same("~~_a_*b*~~\n", "~~*ab*~~\n")
+    }
+
+    @Test
+    fun rawHtmlIsComparedAsWritten() {
+        // The same characters in raw HTML are content of the file, not styles of the note.
+        differ("<del>a</del><del>b</del>\n", "<del>ab</del>\n")
+        differ("<textarea></em><em></textarea>\n", "<textarea></textarea>\n")
+        differ("a </em><em> b\n", "a  b\n")
     }
 
     @Test
@@ -49,5 +58,29 @@ class HtmlOracleTest {
         differ("_a_ *b*\n", "*a b*\n")
         differ("_a_*b*\n", "*a*b\n")
         differ("_a_**b**\n", "*ab*\n")
+    }
+
+    @Test
+    fun whichStyleIsInsideWhichDoesNotCount() {
+        same("~_a_~_b_", "*~a~b*")
+        same("***a**b*", "**_a_**_b_")
+        same("**_a_**", "_**a**_")
+        same("~~*a*~~*b*", "*~~a~~b*")
+        differ("~_a_~_b_", "*~a~ b*")
+        differ("~_a_~_b_", "~*ab*~")
+        differ("**_a_** b", "_a_ **b**")
+    }
+
+    @Test
+    fun stylesInsideALinkAreOrderedInsideIt() {
+        same("[**_a_**](u)", "[_**a**_](u)")
+        same("[~~**a**~~](u)", "[**~~a~~**](u)")
+        differ("**[a](u)**", "[a](u)")
+        differ("[**a**](u) **b**", "**[a](u) b**")
+    }
+
+    @Test
+    fun aLineEndBetweenTwoRunsKeepsThemApart() {
+        differ("*a*\n*b*", "*a\nb*")
     }
 }

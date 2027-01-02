@@ -1,0 +1,13 @@
+{
+  "id": "fault-30-the-checkbox-key-flips-brackets-inside-a-code-block",
+  "foundBy": "recorded behaviour, when numbered task items were first drawn",
+  "rule": "ExpectedSave",
+  "kind": "text",
+  "note": "A line of a code block that reads like a task item. The checkbox key changed the code.",
+  "userReachable": "yes",
+  "source": "```\n- [x] code\n```\n",
+  "expectedSave": "```\n- [x] code\n```\n",
+  "script": [
+    "checkbox 6"
+  ]
+}

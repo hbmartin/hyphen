@@ -122,7 +122,14 @@ object SectionModel {
     class Placed(val global: Edit, val section: Int, val local: Edit, val joinPrevious: Boolean)
 
     fun place(edit: Edit, whole: EditorDriver, document: HyphenDocument): Placed {
-        val range = whole.targetRange(edit) ?: 0..0
+        val range = whole.targetRange(edit)
+            // A selection changes nothing, so it has no target; here it needs its places.
+            ?: (edit as? Edit.Select)?.let {
+                val first = whole.position(it.start)
+                val second = whole.position(it.end)
+                minOf(first, second)..maxOf(first, second)
+            }
+            ?: 0..0
         // The place the edit is made at: for Backspace the caret, not the character before.
         val anchor = if (edit is Edit.Backspace) whole.position(edit.at) else range.first
         val caret = document.locate(anchor)

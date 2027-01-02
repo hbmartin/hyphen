@@ -162,6 +162,51 @@ class HyphenTextStateCommandsTest {
     // ---- hasStyle -------------------------------------------------------------------
 
     @Test
+    fun aLinkMadeRightBeforeOneWithoutAnAddressIsALinkOfItsOwnAndTheOneThatOpens() {
+        val state = HyphenTextState("ab")
+        state.select(1, 2)
+        state.toggleLink()
+        state.dismissLinkEdit()
+        assertNull(state.activeLinkForEditing)
+
+        state.select(0, 1)
+        state.toggleLink()
+
+        // Two links that touch are two links, in a file as well: `[a]()[b]()`.
+        val first = MarkupStyleRange(MarkupStyle.Link(""), 0, 1)
+        val second = MarkupStyleRange(MarkupStyle.Link(""), 1, 2)
+        assertEquals(setOf(first, second), state.spans.filter { it.style is MarkupStyle.Link }.toSet())
+        assertEquals(first, state.activeLinkForEditing)
+    }
+
+    @Test
+    fun aHeadingIsNotPutOnALineOfNothingButSpaces() {
+        val state = HyphenTextState("a\n\n  \n\nb")
+        state.select(4)
+        assertFalse(state.toggleStyle(MarkupStyle.H2))
+        assertTrue(state.spans.isEmpty())
+        assertEquals("a\n\n  \n\nb", state.toMarkdown())
+        // On a line with text it is put, and says so.
+        state.select(0)
+        assertTrue(state.toggleStyle(MarkupStyle.H2))
+        assertEquals("## a\n\n  \n\nb", state.toMarkdown())
+    }
+
+    @Test
+    fun whatTheHostSetsIsWhatItReadsBack() {
+        val state = HyphenTextState("ab")
+        assertEquals(0, state.suggestionSelectedIndex)
+        state.suggestionSelectedIndex = 3
+        assertEquals(3, state.suggestionSelectedIndex)
+        // What is drawn only while the field has the focus goes by this.
+        assertFalse(state.hasFocus)
+        state.isFocused = true
+        assertTrue(state.hasFocus)
+        state.isFocused = false
+        assertFalse(state.hasFocus)
+    }
+
+    @Test
     fun aLinkIsOnFromItsFirstCharacterToRightAfterItsLast() {
         val state = HyphenTextState("a [docs](https://example.com) b")
 

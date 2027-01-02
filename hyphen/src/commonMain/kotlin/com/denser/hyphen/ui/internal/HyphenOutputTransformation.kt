@@ -9,19 +9,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.takeOrElse
 import com.denser.hyphen.markdown.CodeFenceInfo
 import com.denser.hyphen.markdown.CodeFenceUtils
+import com.denser.hyphen.markdown.References
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
+import com.denser.hyphen.model.NoteReferences
 import com.denser.hyphen.state.BlockStyleManager
 import com.denser.hyphen.state.HyphenTextState
 import com.denser.hyphen.ui.code.CodeHighlight
 import com.denser.hyphen.ui.code.CodeHighlighter
 import com.denser.hyphen.ui.interaction.PassthroughKind
 import com.denser.hyphen.ui.interaction.classifyPassthrough
+import com.denser.hyphen.ui.style.AlertStyle
 import com.denser.hyphen.ui.style.HyphenStyleConfig
 import com.denser.hyphen.ui.style.PillStyle
 
@@ -50,6 +55,32 @@ internal class HyphenOutputTransformation(
     private data class HighlightCacheKey(val language: String, val code: String)
     private val highlightCache = LinkedHashMap<HighlightCacheKey, List<CodeHighlight>>()
     private var lastHighlighter: CodeHighlighter? = null
+    private val visualEditCache = VisualEditCache()
+
+    // The reference links and footnotes of the text last shown, kept as the visual edits are.
+    private var referencesText: CharSequence? = null
+    private var referencesVersion = -1
+    private var referencesOuter: NoteReferences? = null
+    private var references: References.Found = References.Found.NONE
+
+    private fun referencesOf(
+        text: CharSequence,
+        spans: List<MarkupStyleRange>,
+        spansVersion: Int,
+        outer: NoteReferences,
+    ): References.Found {
+        val known = referencesText
+        if (known != null && referencesVersion == spansVersion && referencesOuter == outer &&
+            (known === text || known.contentEquals(text))
+        ) {
+            return references
+        }
+        references = References.find(text, spans, outer)
+        referencesText = text
+        referencesVersion = spansVersion
+        referencesOuter = outer
+        return references
+    }
 
     private val revealState: State<RevealState> = derivedStateOf {
         computeRevealState(
@@ -57,6 +88,7 @@ internal class HyphenOutputTransformation(
             showLanguagePicker = styleConfig.code.showLanguagePicker,
             isSingleLine = isSingleLine,
             includeHorizontalRules = true,
+            includeTables = styleConfig.tables.showGrid,
         )
     }
 
@@ -72,9 +104,24 @@ internal class HyphenOutputTransformation(
         }
         val activeHighlightKeys = if (!singleLine && highlighter != null) HashSet<HighlightCacheKey>() else null
 
+        // Worked out again only when the text or the styles changed: a move of the caret
+        // alone asks for the same edits.
         val sourceText = state.textFieldState.text
-        val visualEdits = VisualTransform.buildEdits(sourceText, spans, cfg.lists.bullet.marker)
-        val visualIndex = VisualTransform.VisualOffsetIndex(visualEdits)
+        val alertIcons = !singleLine && cfg.alerts.showIcons
+        visualEditCache.update(sourceText, spans, spansVersion, cfg.lists.bullet.marker, alertIcons)
+        val alerts = visualEditCache.alerts
+        val references = referencesOf(sourceText, spans, spansVersion, state.noteReferences)
+        // Raw pieces that are drawn as what they are, not as source: by where they start.
+        var drawnPieces: HashSet<Int>? = null
+        if (alerts.isNotEmpty() || references.links.isNotEmpty() || references.footnotes.isNotEmpty()) {
+            val starts = HashSet<Int>()
+            for (alert in alerts) starts.add(alert.markerStart)
+            for (link in references.links) starts.add(link.start)
+            for (note in references.footnotes) starts.add(note.start)
+            drawnPieces = starts
+        }
+        val visualEdits = visualEditCache.edits
+        val visualIndex = visualEditCache.index
         painterHolder.visualIndex = visualIndex
         painterHolder.visualIndexSpansVersion = spansVersion
         painterHolder.visualIndexRawTextLen = sourceText.length
@@ -100,6 +147,8 @@ internal class HyphenOutputTransformation(
                     horizontalPadding = pill.horizontalPadding,
                     verticalPadding = pill.verticalPadding,
                     fullParagraph = false,
+                    borderColor = pill.borderColor,
+                    borderWidth = pill.borderWidth,
                 )
             }
         }
@@ -128,7 +177,7 @@ internal class HyphenOutputTransformation(
                     applySyntaxHighlights(span.start, rawMarkdown, info, textLen, visualIndex, highlighter, activeHighlightKeys)
                 }
             }
-            if (!singleLine && cfg.code.blockBackground != Color.Transparent) {
+            if (!singleLine && cfg.code.hasCard) {
                 codeCardPainters += RoundedCornerSpanPainter(
                     range = TextRange(visualStart, visualEnd),
                     backgroundColor = cfg.code.blockBackground,
@@ -136,6 +185,8 @@ internal class HyphenOutputTransformation(
                     horizontalPadding = CodeCardHorizontalPadding,
                     verticalPadding = CodeCardVerticalPadding,
                     fullParagraph = true,
+                    borderColor = cfg.code.blockBorderColor,
+                    borderWidth = cfg.code.blockBorderWidth,
                 )
             }
         }
@@ -182,9 +233,9 @@ internal class HyphenOutputTransformation(
 
                 is MarkupStyle.OrderedList -> {
                     val leadingSpaces = BlockStyleManager.leadingIndentLength(currentTextSeq, visualStart, visualEnd)
-                    val dotIndex = indexOfChar(currentTextSeq, '.', visualStart + leadingSpaces, visualEnd)
-                    val prefixLen = if (dotIndex != -1) {
-                        (dotIndex - visualStart + 2).coerceAtMost(visualEnd - visualStart)
+                    val marker = BlockStyleManager.listPrefix(currentTextSeq, visualStart + leadingSpaces, visualEnd)
+                    val prefixLen = if (marker != null && marker.ordered) {
+                        (leadingSpaces + marker.markerPrefixLength).coerceAtMost(visualEnd - visualStart)
                     } else {
                         (leadingSpaces + 3).coerceAtMost(visualEnd - visualStart)
                     }
@@ -194,8 +245,13 @@ internal class HyphenOutputTransformation(
                 }
 
                 is MarkupStyle.CheckboxUnchecked, is MarkupStyle.CheckboxChecked -> {
-                    val slotEnd = (visualStart + 2).coerceAtMost(visualEnd)
-                    addStyle(SpanStyle(letterSpacing = 0.8.em), visualStart, slotEnd)
+                    // The checkbox of a numbered item comes after its number.
+                    val slotStart = visualIndex
+                        .toVisual(BlockStyleManager.checkboxSlotStart(sourceText, span.start, span.end))
+                        .coerceIn(visualStart, visualEnd)
+                    val slotEnd = (slotStart + 2).coerceAtMost(visualEnd)
+                    if (slotStart > visualStart) cfg.lists.ordered.prefixStyle?.let { addStyle(it, visualStart, slotStart) }
+                    addStyle(SpanStyle(letterSpacing = 0.8.em), slotStart, slotEnd)
                     val labelStyle = if (style is MarkupStyle.CheckboxChecked) cfg.lists.checkbox.checkedText else cfg.lists.checkbox.uncheckedText
                     labelStyle?.let { addStyle(it, slotEnd, visualEnd) }
                 }
@@ -218,8 +274,54 @@ internal class HyphenOutputTransformation(
                             dividerPainters += ThematicBreakSpanPainter(TextRange(visualStart, visualEnd), cfg.divider)
                         }
                     }
-                    else -> addStyle(cfg.code.blockStyle, visualStart, visualEnd)
+                    // A grid is drawn over the source lines of a table. They keep their place
+                    // unseen, in the font of the text, so that a row is as tall as a line of it.
+                    PassthroughKind.Table -> if (!singleLine && cfg.tables.showGrid &&
+                        (span.start to span.end) !in reveals.revealedTables &&
+                        painterHolder.tables.tableOf(style.rawMarkdown) != null
+                    ) {
+                        addStyle(SpanStyle(color = Color.Transparent), visualStart, visualEnd)
+                    } else {
+                        addStyle(cfg.code.blockStyle, visualStart, visualEnd)
+                    }
+                    // Text in brackets is text: `[sic]`, or a reference with no definition,
+                    // which Markdown shows as it is written. One that has a definition, and
+                    // the marker of an alert, are styled below.
+                    PassthroughKind.Reference -> {}
+                    // The marker of an alert, a reference link and a footnote are styled below.
+                    else -> if (drawnPieces?.contains(span.start) != true) {
+                        addStyle(cfg.code.blockStyle, visualStart, visualEnd)
+                    }
                 }
+            }
+        }
+
+        for (link in references.links) {
+            val from = visualIndex.toVisual(link.textStart).coerceIn(0, textLen)
+            val to = visualIndex.toVisual(link.textEnd).coerceIn(0, textLen)
+            if (from < to) addStyle(cfg.link, from, to)
+        }
+        for (note in references.footnotes) {
+            val from = visualIndex.toVisual(note.start).coerceIn(0, textLen)
+            val to = visualIndex.toVisual(note.end).coerceIn(0, textLen)
+            if (from < to) addStyle(if (note.isDefinition) cfg.footnotes.definitionLabel else cfg.footnotes.reference, from, to)
+        }
+
+        var alertLooks: HashMap<Int, AlertStyle>? = null
+        var alertPainters: ArrayList<HyphenSpanPainter>? = null
+        for (alert in alerts) {
+            val look = cfg.alerts.of(alert.type)
+            val markerStart = visualIndex.toVisual(alert.markerStart).coerceIn(0, textLen)
+            val markerEnd = visualIndex.toVisual(alert.markerEnd).coerceIn(0, textLen)
+            if (markerStart < markerEnd) addStyle(look.labelStyle, markerStart, markerEnd)
+            if (singleLine) continue
+            val start = visualIndex.toVisual(alert.start).coerceIn(0, textLen)
+            (alertLooks ?: HashMap<Int, AlertStyle>().also { alertLooks = it })[start] = look
+            if (alertIcons && start < markerStart) {
+                // The one character shown for the `>` is made wide enough for the icon.
+                addStyle(AlertIconSlotStyle, start, start + 1)
+                (alertPainters ?: ArrayList<HyphenSpanPainter>().also { alertPainters = it }) +=
+                    AlertIconSpanPainter(TextRange(start, start + 1), alert.type, look.iconColor)
             }
         }
 
@@ -227,14 +329,16 @@ internal class HyphenOutputTransformation(
             highlightCache.keys.retainAll(activeHighlightKeys)
         }
 
-        val quotePainters = buildMergedQuotePainters(quoteIntervals, cfg)
+        val quotePainters = buildMergedQuotePainters(quoteIntervals, cfg, alertLooks)
         painterHolder.painters = ArrayList<HyphenSpanPainter>(
-            codeCardPainters.size + quotePainters.size + pillPainters.size + dividerPainters.size
+            codeCardPainters.size + quotePainters.size + pillPainters.size + dividerPainters.size +
+                (alertPainters?.size ?: 0)
         ).apply {
             addAll(codeCardPainters)
             addAll(quotePainters)
             addAll(pillPainters)
             addAll(dividerPainters)
+            alertPainters?.let(::addAll)
         }
     }
 
@@ -282,27 +386,27 @@ internal class HyphenOutputTransformation(
         }
     }
 
-    private fun indexOfChar(text: CharSequence, target: Char, start: Int, end: Int): Int {
-        for (i in start until end) {
-            if (text[i] == target) return i
-        }
-        return -1
-    }
-
+    /**
+     * One painter for each quote: the lines that follow each other. [alertLooks] has the
+     * style of each quote that is an alert, by where the quote starts on screen.
+     */
     private fun buildMergedQuotePainters(
         intervals: List<Pair<Int, Int>>,
         cfg: HyphenStyleConfig,
+        alertLooks: Map<Int, AlertStyle>?,
     ): List<HyphenSpanPainter> {
         if (intervals.isEmpty()) return emptyList()
         val sorted = intervals.sortedBy { it.first }
         val result = ArrayList<HyphenSpanPainter>(sorted.size)
         fun flush(s: Int, e: Int) {
+            val look = alertLooks?.get(s)
             result += BlockQuoteSpanPainter(
                 range = TextRange(s, e),
-                barColor = cfg.blockquote.barColor,
-                barWidth = cfg.blockquote.barWidth,
+                barColor = look?.barColor?.takeOrElse { cfg.blockquote.barColor } ?: cfg.blockquote.barColor,
+                barWidth = look?.barWidth?.takeOrElse { cfg.blockquote.barWidth } ?: cfg.blockquote.barWidth,
                 barCornerRadius = cfg.blockquote.barCornerRadius,
-                backgroundColor = cfg.blockquote.backgroundColor,
+                backgroundColor = look?.backgroundColor?.takeOrElse { cfg.blockquote.backgroundColor }
+                    ?: cfg.blockquote.backgroundColor,
                 backgroundCornerRadius = cfg.blockquote.cornerRadius,
             )
         }
@@ -324,3 +428,9 @@ internal class HyphenOutputTransformation(
         if (background == Color.Unspecified || background == Color.Transparent) this
         else copy(background = Color.Unspecified)
 }
+
+/**
+ * Makes the one space shown for the `>` of an alert's first line as wide as the icon drawn
+ * over it and a gap before the marker.
+ */
+private val AlertIconSlotStyle = SpanStyle(letterSpacing = 0.9.em)

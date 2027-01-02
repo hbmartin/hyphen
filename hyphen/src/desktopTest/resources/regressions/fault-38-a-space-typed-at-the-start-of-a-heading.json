@@ -1,0 +1,12 @@
+{
+  "id": "fault-38-a-space-typed-at-the-start-of-a-heading",
+  "foundBy": "a recorded case that changed when fault 37 was fixed",
+  "rule": "MatchesFreshLoad",
+  "kind": "text",
+  "note": "A space typed at the start of a heading is saved as `##  a`. Reading took every space after the hashes for part of the marker, so the space was gone when the file was opened again. The marker is now the hashes and one space; more spaces are text, as the spaces at the end of a heading already were.",
+  "userReachable": "yes",
+  "source": "## a\n",
+  "script": [
+    "insert 0 \" \""
+  ]
+}

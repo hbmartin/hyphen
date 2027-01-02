@@ -85,4 +85,92 @@ class BareUrlEditTest {
         assertEquals("xsee https://example.com now\n", state.toMarkdown())
         assertEquals(listOf("https://example.com" to "https://example.com"), links(state))
     }
+
+    // ---- clearing styles: the text left behind is an address like any other ---------------
+
+    private fun cleared(source: String, start: Int, end: Int): HyphenTextState {
+        val state = edited(source, Edit.ClearStyles(start, end))
+        assertEquals(SaveCheck.Matches, state.checkSave(), "the cleared text reopens as shown")
+        return state
+    }
+
+    @Test
+    fun clearingALinkWhoseTextIsAnAddressLeavesALinkToThatAddress() {
+        val state = cleared("[https://example.com](https://example.com \"Docs\")\n", 0, 19)
+        assertEquals("https://example.com\n", state.toMarkdown())
+        assertEquals(listOf("https://example.com" to "https://example.com"), links(state))
+    }
+
+    @Test
+    fun theLinkLeftBehindGoesWhereItsTextSays() {
+        // The text is one address and the link went to another. A file with the text alone
+        // links to what it says.
+        val state = cleared("[https://a.example](https://b.example)\n", 0, 17)
+        assertEquals("https://a.example\n", state.toMarkdown())
+        assertEquals(listOf("https://a.example" to "https://a.example"), links(state))
+    }
+
+    @Test
+    fun clearingTheStartOfSuchALinkLeavesAnAddressAndTheRestOfTheLink() {
+        val state = cleared("see [https://example.com](https://example.com) now\n", 4, 14)
+        assertEquals("see https://ex[ample.com](https://example.com) now\n", state.toMarkdown())
+        assertEquals(listOf("https://ex" to "https://ex", "ample.com" to "https://example.com"), links(state))
+    }
+
+    @Test
+    fun clearingTheEndOfSuchALinkLeavesPlainText() {
+        val state = cleared("see [https://example.com](https://example.com) now\n", 14, 23)
+        assertEquals("see [https://ex](https://example.com)ample.com now\n", state.toMarkdown())
+        assertEquals(listOf("https://ex" to "https://example.com"), links(state))
+    }
+
+    @Test
+    fun clearingALinkWithOtherTextLeavesNoLink() {
+        val state = cleared("see [the site](https://example.com) now\n", 4, 12)
+        assertEquals("see the site now\n", state.toMarkdown())
+        assertEquals(emptyList(), links(state))
+    }
+
+    @Test
+    fun clearingACodeSpanAroundAnAddressLeavesALink() {
+        val state = cleared("run `https://a.example/x` twice\n", 4, 23)
+        assertEquals("run https://a.example/x twice\n", state.toMarkdown())
+        assertEquals(listOf("https://a.example/x" to "https://a.example/x"), links(state))
+    }
+
+    @Test
+    fun clearingPartOfACodeSpanLeavesNoHalfAddress() {
+        // "https:" alone is no address, and the rest is still code.
+        val state = cleared("run `https://a.example/x` twice\n", 4, 10)
+        assertEquals("run https:`//a.example/x` twice\n", state.toMarkdown())
+        assertEquals(emptyList(), links(state))
+    }
+
+    @Test
+    fun anAddressOutsideTheClearedTextGetsNoSecondLink() {
+        val state = cleared("https://a.example and `https://b.example`\n", 22, 39)
+        assertEquals("https://a.example and https://b.example\n", state.toMarkdown())
+        assertEquals(
+            listOf("https://a.example" to "https://a.example", "https://b.example" to "https://b.example"),
+            links(state),
+        )
+    }
+
+    @Test
+    fun clearingOverSeveralParagraphsFindsTheAddressInEach() {
+        val source = "`https://a.example`\n\nplain\n\n- item `https://b.example`\n"
+        val state = cleared(source, 0, 50)
+        assertEquals("https://a.example\n\nplain\n\n- item https://b.example\n", state.toMarkdown())
+        assertEquals(
+            listOf("https://a.example" to "https://a.example", "https://b.example" to "https://b.example"),
+            links(state),
+        )
+    }
+
+    @Test
+    fun clearingCodeWithoutAnAddressAddsNothing() {
+        val state = cleared("a `code` b\n", 0, 8)
+        assertEquals("a code b\n", state.toMarkdown())
+        assertEquals(emptyList(), state.spans)
+    }
 }

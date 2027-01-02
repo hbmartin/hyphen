@@ -1,5 +1,6 @@
 package com.denser.hyphen.state
 
+import com.denser.hyphen.markdown.RawRegions
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.model.StyleSets
@@ -58,7 +59,24 @@ internal object SmartParseRange {
         }
         if (overlapsPassthrough) return null
 
-        if (isNewlineInsertion || deletedNewlines) {
+        // A line that became a list item, or stopped being one, changes what the lines
+        // after it are: `2. two` is an item after `1. one` and plain text after `1.a one`.
+        // The same for an item in a quote: an empty item below `> - one` is an item of its
+        // own, and below `> -x one` it is a line of that quote's paragraph.
+        val listItemChanged = isListItem(trimmedNew) != isListItem(trimmedPrev)
+
+        // A comment starts at `%%` and ends at the next one, on whatever line that is.
+        if (editedLine.contains("%%") || prevLine.contains("%%")) return null
+        // Front matter is the first lines of a note up to a line of `---` or `...`. Which
+        // lines those are is read from the start of the text.
+        if (mayChangeFrontMatter(newText, lineStart, editedLine) || mayChangeFrontMatter(previousText, prevLineStart, prevLine)) {
+            return null
+        }
+
+        // Math may start on one line and end on another: `$$` above a formula and below it.
+        val mayTouchMath = editedLine.contains('$') || prevLine.contains('$')
+
+        if (isNewlineInsertion || deletedNewlines || listItemChanged || mayTouchMath) {
             if (newIsQuote || prevIsQuote) return null
             var blockStart = lineStart
             while (blockStart > 0) {
@@ -85,7 +103,36 @@ internal object SmartParseRange {
             return blockStart until blockEnd
         }
 
+        // A raw piece that starts on the edited line and ends on another, such as
+        // `[[a` and `b]]` on two lines, is found only by reading both.
+        val rawCrossesTheLine = safeSpans.any { span ->
+            span.style is MarkupStyle.Passthrough &&
+                span.start <= prevLineEnd && span.end >= prevLineStart &&
+                (span.start < prevLineStart || span.end > prevLineEnd)
+        }
+        if (rawCrossesTheLine) return null
+
         return lineStart until safeLineEnd
+    }
+
+    /**
+     * True when a change to [line], which starts at [lineStart] of [text], may make front
+     * matter of the start of [text] or unmake it: the text starts with `---`, and the
+     * line is one of the three that decide it. Those are the first line, the line after
+     * it, which has to be a setting, and a line of `---` that closes it.
+     */
+    private fun mayChangeFrontMatter(text: CharSequence, lineStart: Int, line: String): Boolean {
+        if (text.length < 3 || text[0] != '-' || text[1] != '-' || text[2] != '-') return false
+        if (lineStart == 0) return true
+        if (RawRegions.isClosingLine(line, 0, line.trimEnd().length)) return true
+        return lineStart == BlockStyleManager.lineEndAt(text, 0) + 1
+    }
+
+    /** True when [line], or what follows its quote markers, starts with a list marker. */
+    private fun isListItem(line: String): Boolean {
+        val lead = BlockStyleManager.quoteLeadLength(line, 0, line.length)
+        val inside = if (lead == 0) line else line.substring(lead).trimStart()
+        return BlockStyleManager.listPrefix(inside) != null
     }
 
     fun isEditStrictlyInsideCodeFenceBody(

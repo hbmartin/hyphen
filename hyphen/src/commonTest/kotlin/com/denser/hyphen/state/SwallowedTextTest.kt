@@ -106,6 +106,22 @@ class SwallowedTextTest {
     }
 
     @Test
+    fun aListMarkerPutOnAFenceLineLeavesTheFileBelowAsItWas() {
+        // The fence is open once its last line is a list item, and the bold line is in it.
+        val source = "```\na\n```\n\n- __b__ [c](u)\n"
+        for (toggle in listOf("style 6 8 Checkbox", "style 7 7 BulletList", "style 6 8 OrderedList", "style 8 8 Blockquote", "style 0 0 BulletList")) {
+            val edit = com.denser.hyphen.testing.EditScript.decode(toggle)
+            assertEquals(null, com.denser.hyphen.testing.EditorRules.checkScript(source, listOf(edit)), toggle)
+            val driver = EditorDriver(source)
+            driver.apply(edit)
+            assertTrue(driver.state.toMarkdown().endsWith("\n\n- __b__ [c](u)\n"), "$toggle: ${driver.state.toMarkdown()}")
+            assertTrue(driver.state.text.endsWith("\n\n- __b__ [c](u)\n"), "$toggle: shown as source")
+            driver.apply(com.denser.hyphen.testing.Edit.Undo)
+            assertEquals(source, driver.state.toMarkdown(), toggle)
+        }
+    }
+
+    @Test
     fun aTableMadeUnderAStyledLineShowsThatLineAsSource() {
         val driver = EditorDriver("| **a** | b |\n")
         assertEquals("| a | b |\n", driver.state.text)
@@ -186,5 +202,125 @@ class SwallowedTextTest {
         val driver = EditorDriver("[some text](http://example.com)\n")
         driver.apply(Edit.ClearStyles(0, 5))
         assertEquals("some [text](http://example.com)\n", driver.state.toMarkdown())
+    }
+
+    // ---- source that is not on screen can end the block it is written into ---------------
+
+    /** The editor shows what a fresh editor shows for the file it would save. */
+    private fun assertReopensAsShown(state: HyphenTextState) {
+        val fresh = HyphenTextState(state.toMarkdown())
+        assertEquals(fresh.text, state.text)
+        assertEquals(fresh.toMarkdown(), state.toMarkdown())
+        assertEquals(SaveCheck.Matches, state.checkSave())
+    }
+
+    private val titled = "Intro\n\n[docs](https://example.com \"About -->\")\n**bold**\n"
+
+    @Test
+    fun aLinkTitleThatEndsTheCommentTypedAboveItEndsIt() {
+        val driver = EditorDriver(titled)
+        driver.apply(Edit.Insert(0, "<!--\n"))
+        val state = driver.state
+        assertEquals("<!--\n$titled", state.toMarkdown())
+        // The comment runs to the line whose title holds "-->". The line after it is
+        // Markdown again: bold text, not the source of bold text.
+        assertEquals("<!--\nIntro\n\n[docs](https://example.com \"About -->\")\nbold\n", state.text)
+        assertEquals(listOf<MarkupStyle>(MarkupStyle.Bold), styles(state))
+        assertReopensAsShown(state)
+    }
+
+    @Test
+    fun theSameWhenTheCommentIsTypedKeyByKey() {
+        val state = typed(titled, 0, "<!--").state
+        assertEquals("<!--$titled", state.toMarkdown())
+        assertTrue(state.text.endsWith("\nbold\n"), state.text)
+        assertReopensAsShown(state)
+    }
+
+    @Test
+    fun takingTheCommentAwayAgainBringsTheLinkBack() {
+        val driver = EditorDriver(titled)
+        driver.apply(Edit.Insert(0, "<!--\n"))
+        driver.apply(Edit.Delete(0, 5))
+        assertEquals(HyphenTextState(titled).text, driver.state.text)
+        assertEquals(titled, driver.state.toMarkdown())
+        assertReopensAsShown(driver.state)
+    }
+
+    @Test
+    fun aTitleWithoutTheEndOfTheCommentLeavesEverythingInside() {
+        val source = "Intro\n\n[docs](https://example.com \"About\")\n**bold**\n"
+        val driver = EditorDriver(source)
+        driver.apply(Edit.Insert(0, "<!--\n"))
+        assertEquals("<!--\n$source", driver.state.text, "all of it is the comment's source")
+        assertEquals(emptyList(), styles(driver.state))
+        assertReopensAsShown(driver.state)
+    }
+
+    // ---- lines put in above styled text ---------------------------------------------------
+
+    @Test
+    fun aFencePastedRightAboveBoldTextIsAFence() {
+        val driver = EditorDriver("**b** x\n\ntext\n")
+        driver.apply(Edit.Insert(0, "```\n"))
+        assertEquals("```\n**b** x\n\ntext\n", driver.state.text)
+        assertEquals(emptyList(), styles(driver.state))
+        assertReopensAsShown(driver.state)
+    }
+
+    @Test
+    fun aFencePastedRightAboveAHeadingIsAFence() {
+        val driver = EditorDriver("## Title\n\ntext\n")
+        driver.apply(Edit.Insert(0, "```\n"))
+        assertEquals("```\n## Title\n\ntext\n", driver.state.text)
+        assertEquals(emptyList(), styles(driver.state))
+        assertReopensAsShown(driver.state)
+    }
+
+    @Test
+    fun aWholeCodeBlockPastedAboveAHeadingLeavesTheHeading() {
+        val driver = EditorDriver("## Title\n\ntext\n")
+        driver.apply(Edit.Insert(0, "```\ncode\n```\n"))
+        assertEquals("```\ncode\n```\n## Title\n\ntext\n", driver.state.toMarkdown())
+        assertEquals(listOf<MarkupStyle>(MarkupStyle.H2), styles(driver.state))
+        assertReopensAsShown(driver.state)
+    }
+
+    @Test
+    fun listItemsPastedBeforeBoldTextAreListItems() {
+        val driver = EditorDriver("**b** x\n")
+        driver.apply(Edit.Insert(0, "- a\n- "))
+        assertEquals("- a\n- **b** x\n", driver.state.toMarkdown())
+        assertEquals(2, driver.state.spans.count { it.style is MarkupStyle.BulletList })
+        assertReopensAsShown(driver.state)
+    }
+
+    @Test
+    fun aMarkerTypedAtTheStartOfAHeadingIsHeadingText() {
+        // A heading is its whole line: what is typed at its start is part of it.
+        val driver = EditorDriver("### Title\n")
+        driver.apply(Edit.Insert(0, "# "))
+        assertEquals("### # Title\n", driver.state.toMarkdown())
+        assertEquals("# Title\n", driver.state.text)
+        assertReopensAsShown(driver.state)
+    }
+
+    // ---- a raw stretch cut in two inside a heading -----------------------------------------
+
+    @Test
+    fun enterInsideAFootnoteMarkInAHeadingWritesNoHashesIntoTheText() {
+        val driver = EditorDriver("## see [^1] end\n\n[^1]: note\n")
+        driver.apply(Edit.Enter(6))
+        assertEquals("see [^\n1] end\n\n[^1]: note\n", driver.state.text)
+        assertEquals("## see [^\n## 1] end\n\n[^1]: note\n", driver.state.toMarkdown())
+        assertReopensAsShown(driver.state)
+    }
+
+    @Test
+    fun aFenceTypedAboveAHeadingStillTakesTheWholeHeading() {
+        val state = typed("para\n## Title\n\ntext\n", 0, "```").state
+        assertEquals("```para\n## Title\n\ntext\n", state.text)
+        assertEquals(emptyList(), styles(state))
+        assertReopensAsShown(state)
     }
 }

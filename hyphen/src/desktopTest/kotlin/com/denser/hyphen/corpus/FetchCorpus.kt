@@ -49,10 +49,12 @@ fun main(args: Array<String>) {
                 sha256 = file.string("sha256"),
             )
             val suite = file.string("suite")
-            val text = decodeStrict(bytes, "$repo/$path")
             when (val format = file.string("format")) {
                 "dictionary" -> File(outDir, "$suite.dict").writeBytes(bytes)
+                // A file the tests use as it is, such as a font: kept under its own name.
+                "asset" -> File(outDir, "$suite/${path.substringAfterLast('/')}").apply { parentFile.mkdirs() }.writeBytes(bytes)
                 else -> {
+                    val text = decodeStrict(bytes, "$repo/$path")
                     val cases = when (format) {
                         "spec" -> Extractors.specExamples(suite, text)
                         "whole" -> listOf(CorpusCase("$suite#1", suite, path, emptyList(), text))

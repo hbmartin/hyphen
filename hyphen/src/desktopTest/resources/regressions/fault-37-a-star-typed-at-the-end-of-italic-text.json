@@ -1,0 +1,12 @@
+{
+  "id": "fault-37-a-star-typed-at-the-end-of-italic-text",
+  "foundBy": "trying cases around fault 36 by hand",
+  "rule": "MatchesFreshLoad",
+  "kind": "styles",
+  "note": "The same for italic text: `*b\\**`.",
+  "userReachable": "yes",
+  "source": "a *b* x\n",
+  "script": [
+    "insert 3 \"*\""
+  ]
+}

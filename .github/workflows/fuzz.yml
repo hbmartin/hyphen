@@ -23,6 +23,7 @@ on:
         options:
           - editAnyFile
           - editGeneratedNote
+          - editSectionedNote
           - openAnyFile
       duration:
         description: How long to fuzz or run the property test, for example 30m or 5h

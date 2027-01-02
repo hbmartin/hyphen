@@ -3,6 +3,7 @@ package com.denser.hyphen.state
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.text.TextRange
 import com.denser.hyphen.model.MarkupStyle
+import com.denser.hyphen.model.MarkupStyleRange
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -334,13 +335,14 @@ class BlockStyleManagerTest {
     }
 
     @Test
-    fun `hasBlockStyle and prefix helpers support alternate bullets, and reject 1) paren lists`() {
-        val text = "• Unicode bullet\n* [x] Checked star\n> Plain quote\n1) Not dot ordered"
+    fun `hasBlockStyle and prefix helpers support alternate bullets and 1) paren lists`() {
+        // Upstream refused `1)`; it is a numbered list in Markdown, and is one here now.
+        val text = "• Unicode bullet\n* [x] Checked star\n> Plain quote\n1) Paren ordered"
 
         assertTrue(BlockStyleManager.hasBlockStyle(text, TextRange(3), MarkupStyle.BulletList))
         assertTrue(BlockStyleManager.hasBlockStyle(text, TextRange(20), MarkupStyle.CheckboxChecked))
         assertTrue(BlockStyleManager.hasBlockStyle(text, TextRange(40), MarkupStyle.Blockquote))
-        assertFalse(BlockStyleManager.hasBlockStyle(text, TextRange(55), MarkupStyle.OrderedList))
+        assertTrue(BlockStyleManager.hasBlockStyle(text, TextRange(55), MarkupStyle.OrderedList))
     }
 
     @Test
@@ -358,12 +360,27 @@ class BlockStyleManagerTest {
     @Test
     fun `applyBlockStyle converts checkbox to bullet instead of deleting it`() {
         val state = TextFieldState("- [ ] Task")
+        // A task item is one the file opened as a task item: it has the style.
+        val task = listOf(MarkupStyleRange(MarkupStyle.CheckboxUnchecked, 0, 10))
 
         state.edit {
-            BlockStyleManager.applyBlockStyle(this, emptyList(), TextRange(5), MarkupStyle.BulletList)
+            BlockStyleManager.applyBlockStyle(this, task, TextRange(5), MarkupStyle.BulletList)
         }
 
         assertEquals("- Task", state.text.toString())
+    }
+
+    @Test
+    fun `applyBlockStyle takes brackets without the task style for text`() {
+        // As in `- **[ ] Task**`: a bullet whose text starts with brackets.
+        val state = TextFieldState("- [ ] Task")
+        val bullet = listOf(MarkupStyleRange(MarkupStyle.BulletList, 0, 10))
+
+        state.edit {
+            BlockStyleManager.applyBlockStyle(this, bullet, TextRange(5), MarkupStyle.BulletList)
+        }
+
+        assertEquals("[ ] Task", state.text.toString())
     }
 
     @Test

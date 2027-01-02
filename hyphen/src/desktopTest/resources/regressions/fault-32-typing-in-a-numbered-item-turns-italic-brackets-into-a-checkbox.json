@@ -1,0 +1,12 @@
+{
+  "id": "fault-32-typing-in-a-numbered-item-turns-italic-brackets-into-a-checkbox",
+  "foundBy": "recorded behaviour, when a whole list was first re-read after a marker changed",
+  "rule": "MatchesFreshLoad",
+  "kind": "styles",
+  "note": "The same for a numbered item and an open box.",
+  "userReachable": "yes",
+  "source": "1. _[ ] a b_\n",
+  "script": [
+    "insert 8 \"z\""
+  ]
+}

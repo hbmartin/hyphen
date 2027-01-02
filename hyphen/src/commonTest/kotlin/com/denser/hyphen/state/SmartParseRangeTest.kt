@@ -71,6 +71,50 @@ class SmartParseRangeTest {
     }
 
     @Test
+    fun aLineWithADollarSignReadsItsParagraph() {
+        // Math may start on one line and end on another.
+        val text = "a\n\nb \$x\nc\nd\n\ne"
+        assertEquals(3..11, afterTyping(text, 7, "y"))
+        assertEquals(3..9, afterDeleting(text, 5, 6), "the line had one before the key")
+        assertEquals(3..10, afterTyping("a\n\nb x\nc\nd\n\ne", 5, "\$"), "the line has one after the key")
+        assertEquals(8..9, afterTyping(text, 9, "y"), "no dollar sign on the line: the line alone")
+        assertNull(afterTyping("> a \$x\n> b\n", 3, "y"), "a quote is read whole")
+    }
+
+    @Test
+    fun aQuotedLineThatStopsBeingAListItemReadsEverything() {
+        // The empty item below it is an item after `> - a` and quote text after `> -x a`.
+        assertNull(afterTyping("> - a\n- \n- c\n", 3, "x"))
+        assertNull(afterDeleting("> -x a\n- \n- c\n", 3, 4))
+        assertEquals(0..5, afterTyping("> - a\n- \n- c\n", 5, "x"), "still an item: the line alone")
+    }
+
+    @Test
+    fun aLineWithACommentMarkReadsEverything() {
+        // A comment ends at the next `%%`, on whatever line that is.
+        val text = "a %%b\n\nc\n\nd %% e"
+        assertNull(afterTyping(text, 5, "x"))
+        assertNull(afterDeleting(text, 3, 4), "the line had the mark before the key")
+        assertNull(afterTyping("a %b\n\nc", 3, "%"), "the line has the mark after the key")
+        assertEquals(7..8, afterTyping(text, 8, "x"), "no mark on the line: the line alone")
+        assertEquals(0..4, afterTyping("a %b\n\nc", 4, "x"), "one percent sign is no mark")
+    }
+
+    @Test
+    fun aLineThatDecidesFrontMatterReadsEverything() {
+        val text = "---\ntitle: x\nmore\n---\nbody\n"
+        assertNull(afterTyping(text, 3, " "), "the first line")
+        assertNull(afterTyping(text, 9, "s"), "the line of the first setting")
+        assertNull(afterTyping(text, 21, " "), "the closing line")
+        assertNull(afterDeleting(text, 20, 21), "a line that was the closing line")
+        assertNull(afterTyping("---\ntitle: x\n--\nbody\n", 15, "-"), "a line that is the closing line now")
+        assertNull(afterDeleting(text, 0, 1), "the first line, which had the dashes before the key")
+        assertNull(afterTyping("--\ntitle: x\n---\n", 2, "-"), "the first line, which has the dashes now")
+        // A note that starts with no dashes has no front matter to make or unmake.
+        assertEquals(5..13, afterTyping("text\ntitle: x\n\nbody\n", 10, "s"))
+    }
+
+    @Test
     fun aDeletedCharacterReadsItsLine() {
         assertEquals(3 until 4, afterDeleting("ab\ncd\nef", 3, 4))
     }

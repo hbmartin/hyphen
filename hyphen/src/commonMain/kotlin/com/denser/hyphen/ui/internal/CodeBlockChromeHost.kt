@@ -54,6 +54,8 @@ internal class PlacedCodeSlot(
 internal data class RevealState(
     val fenceReveals: Map<Pair<Int, Int>, Pair<Boolean, Boolean>>,
     val revealedHorizontalRules: Set<Pair<Int, Int>>,
+    /** The tables the selection touches: they are shown as source, not as a grid. */
+    val revealedTables: Set<Pair<Int, Int>> = emptySet(),
 ) {
     companion object {
         val Empty = RevealState(emptyMap(), emptySet())
@@ -69,8 +71,9 @@ internal fun computeRevealState(
     showLanguagePicker: Boolean,
     isSingleLine: Boolean,
     includeHorizontalRules: Boolean,
+    includeTables: Boolean = false,
 ): RevealState {
-    if (isSingleLine || (!showLanguagePicker && !includeHorizontalRules)) return RevealState.Empty
+    if (isSingleLine || (!showLanguagePicker && !includeHorizontalRules && !includeTables)) return RevealState.Empty
     val spans = state.spans
     var selLoaded = false
     var selMin = -1
@@ -85,6 +88,7 @@ internal fun computeRevealState(
     }
     var fences: HashMap<Pair<Int, Int>, Pair<Boolean, Boolean>>? = null
     var hrs: HashSet<Pair<Int, Int>>? = null
+    var tables: HashSet<Pair<Int, Int>>? = null
     for (i in spans.indices) {
         val span = spans[i]
         val pt = span.style as? MarkupStyle.Passthrough ?: continue
@@ -109,11 +113,20 @@ internal fun computeRevealState(
                     set.add(span.start to span.end)
                 }
             }
+            PassthroughKind.Table -> {
+                // Without focus there is no caret to show where the selection is.
+                if (!includeTables || !state.hasFocus) continue
+                ensureSelection()
+                if (selMax >= span.start && selMin <= span.end) {
+                    val set = tables ?: HashSet<Pair<Int, Int>>().also { tables = it }
+                    set.add(span.start to span.end)
+                }
+            }
             else -> {}
         }
     }
-    return if (fences == null && hrs == null) RevealState.Empty
-    else RevealState(fences ?: emptyMap(), hrs ?: emptySet())
+    return if (fences == null && hrs == null && tables == null) RevealState.Empty
+    else RevealState(fences ?: emptyMap(), hrs ?: emptySet(), tables ?: emptySet())
 }
 
 /**
@@ -171,7 +184,7 @@ internal fun SubcomposeMeasureScope.subcomposeCodeBlockChrome(
     if (!hasAnySlot) return emptyList()
 
     val gapPx = 4.dp.roundToPx()
-    val hasCard = codeStyle.blockBackground != Color.Transparent
+    val hasCard = codeStyle.hasCard
     val cardHPadPx = if (hasCard) CodeCardHorizontalPadding.roundToPx() else 0
     val cardVPadPx = if (hasCard) CodeCardVerticalPadding.roundToPx() else 0
     var placed: MutableList<PlacedCodeSlot>? = null

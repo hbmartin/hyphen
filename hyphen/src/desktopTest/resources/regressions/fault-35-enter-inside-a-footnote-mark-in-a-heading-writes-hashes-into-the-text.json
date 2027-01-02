@@ -1,0 +1,12 @@
+{
+  "id": "fault-35-enter-inside-a-footnote-mark-in-a-heading-writes-hashes-into-the-text",
+  "foundBy": "recorded behaviour, when the re-read after restored source was added",
+  "rule": "MatchesFreshLoad",
+  "kind": "styles",
+  "note": "Enter inside `[^1]` leaves `[^` at the end of one heading and `1]` at the start of the next. A heading's `#` is not in the text, so the two lines were read as one paragraph and the cut mark as one raw stretch across both; the heading was then written into it as source, and `## ` appeared in the text. In the file the two headings are blocks of their own and the cut mark is plain text.",
+  "userReachable": "yes",
+  "source": "## see [^1] end\n\n[^1]: note\n",
+  "script": [
+    "enter 6"
+  ]
+}

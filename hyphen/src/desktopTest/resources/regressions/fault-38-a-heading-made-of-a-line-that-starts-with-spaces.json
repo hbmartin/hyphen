@@ -1,0 +1,12 @@
+{
+  "id": "fault-38-a-heading-made-of-a-line-that-starts-with-spaces",
+  "foundBy": "a recorded case that changed when fault 37 was fixed",
+  "rule": "MatchesFreshLoad",
+  "kind": "text",
+  "note": "A heading toggled on a line that starts with spaces (here a line of indented code) kept the spaces on screen and lost them when the file was opened again.",
+  "userReachable": "yes",
+  "source": "    code\n\npara\n",
+  "script": [
+    "style 0 12 H2"
+  ]
+}

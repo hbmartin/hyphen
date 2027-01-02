@@ -1,5 +1,6 @@
 package com.denser.hyphen.recorded
 
+import com.denser.hyphen.model.SpanOrigin
 import com.denser.hyphen.random.Chooser
 import com.denser.hyphen.random.ScriptGen
 import com.denser.hyphen.state.HyphenTextState
@@ -9,6 +10,7 @@ import com.denser.hyphen.testing.EditorCase
 import com.denser.hyphen.testing.EditorDriver
 import java.io.File
 import java.security.MessageDigest
+import java.util.Locale
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.fail
@@ -53,7 +55,7 @@ class RecordedBehaviourTest {
     @Test fun batch12() = check(12)
 
     private fun check(batch: Int) {
-        val name = "batch-%02d.txt".format(batch)
+        val name = "batch-%02d.txt".format(Locale.ROOT, batch)
         val cases = cases(batch)
         val traces = cases.map(::trace)
         val hashes = traces.map(::hash)
@@ -71,7 +73,7 @@ class RecordedBehaviourTest {
             file.parentFile.mkdirs()
             file.writeText(
                 "# Recorded behaviour of $CASES_PER_BATCH generated cases, seed ${seed(batch)}. See RecordedBehaviourTest.\n" +
-                    hashes.withIndex().joinToString("\n") { (i, h) -> "%03d %s".format(i, h) } + "\n",
+                    hashes.withIndex().joinToString("\n") { (i, h) -> "%03d %s".format(Locale.ROOT, i, h) } + "\n",
             )
             return
         }
@@ -129,7 +131,7 @@ class RecordedBehaviourTest {
         append("caret  ").append(state.selection.start).append("..").append(state.selection.end).append('\n')
         append("styles ")
         state.spans
-            .map { "${it.style}@${it.start}..${it.end}" + (it.origin?.let { o -> "{$o}" } ?: "") }
+            .map { "${it.style}@${it.start}..${it.end}" + (it.origin?.let { o -> "{${shown(o)}}" } ?: "") }
             .sorted()
             .joinTo(this, ", ")
         append('\n')
@@ -151,6 +153,10 @@ class RecordedBehaviourTest {
 
     private fun recordedDir(): File =
         File(System.getProperty("hyphen.recorded.dir") ?: error("hyphen.recorded.dir is not set"))
+
+    /** The markers as the traces have always shown them, with the line-end record only where it is set. */
+    private fun shown(origin: SpanOrigin): String =
+        "SpanOrigin(open=${origin.open}, close=${origin.close}" + (if (origin.aroundLineEnds) ", aroundLineEnds=true)" else ")")
 
     private companion object {
         const val CASES_PER_BATCH = 250

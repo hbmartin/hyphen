@@ -1,0 +1,12 @@
+{
+  "id": "fault-36-a-fence-pasted-above-bold-text-is-not-read-as-a-fence",
+  "foundBy": "trying cases around fault 35 by hand",
+  "rule": "MatchesFreshLoad",
+  "kind": "text",
+  "note": "A line of three backticks is pasted right before bold text. A style is stretched back over text put in at its start, so the backticks counted as the start of the bold text, where a marker is only text. The fence was not read, the bold stayed, and the file, which has the fence, opened with everything below it as code.",
+  "userReachable": "yes",
+  "source": "**b** x\n\ntext\n",
+  "script": [
+    "insert 0 \"```\\n\""
+  ]
+}

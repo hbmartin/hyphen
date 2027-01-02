@@ -1,0 +1,13 @@
+{
+  "id": "fault-30-the-checkbox-key-flips-brackets-in-italic-text-of-a-numbered-item",
+  "foundBy": "recorded behaviour, when numbered task items were first drawn",
+  "rule": "ExpectedSave",
+  "kind": "text",
+  "note": "The item's text starts with an italic run that holds [x]. On screen the line reads like a task item, but the file has an underscore before the bracket, so it is none. The checkbox key looked only at the characters on the line and changed the x to a space, inside the italic run.",
+  "userReachable": "yes",
+  "source": "9. _[x] one_\n",
+  "expectedSave": "9. _[x] one_\n",
+  "script": [
+    "checkbox 4"
+  ]
+}

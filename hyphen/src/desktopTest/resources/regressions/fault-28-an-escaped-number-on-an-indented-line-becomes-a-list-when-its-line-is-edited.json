@@ -1,0 +1,12 @@
+{
+  "id": "fault-28-an-escaped-number-on-an-indented-line-becomes-a-list-when-its-line-is-edited",
+  "foundBy": "review of pull request 2, checked by hand",
+  "rule": "MatchesFreshLoad",
+  "kind": "styles",
+  "note": "The file writes `1\\.` so that the line is text and not a list item. On a line indented by four spaces the editor looks for list markers itself. It checked only the first character of the marker for an escape, which is the digit, and not the escaped full stop: after a letter typed in the line it showed the line as a numbered item, which the file is not.",
+  "userReachable": "yes",
+  "source": "para\n    1\\. item\n",
+  "script": [
+    "insert 15 \"x\""
+  ]
+}

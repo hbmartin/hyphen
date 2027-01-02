@@ -1,6 +1,7 @@
 package com.denser.hyphen.markdown
 
 import com.denser.hyphen.model.MarkupStyle
+import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.model.TriggerConfig
 import com.denser.hyphen.ui.internal.VisualTransform
 import kotlin.test.assertEquals
@@ -312,15 +313,20 @@ class MarkdownProcessorTest {
         assertEquals(true, badge.newSpans.single().style is MarkupStyle.Passthrough)
     }
 
+    // Changed from upstream, which expected the e-mail address to stay text. GitHub makes
+    // it a link that writes mail, and so does the editor now.
     @Test
-    fun `gfm autolinks convert bare http and https urls while ignoring emails`() {
+    fun `gfm autolinks convert bare urls and email addresses`() {
         val res = MarkdownProcessor.process("Visit https://example.com or email user@example.com", cursorPosition = 0)
         assertNotNull(res)
         assertEquals("Visit https://example.com or email user@example.com", res.cleanText)
-        val link = res.newSpans.single()
-        assertEquals(MarkupStyle.Link("https://example.com"), link.style)
-        assertEquals(6, link.start)
-        assertEquals(25, link.end)
+        assertEquals(
+            listOf(
+                MarkupStyleRange(MarkupStyle.Link("https://example.com"), 6, 25),
+                MarkupStyleRange(MarkupStyle.Link("mailto:user@example.com"), 35, 51),
+            ),
+            res.newSpans.sortedBy { it.start },
+        )
     }
 
     @Test
@@ -343,27 +349,31 @@ class MarkdownProcessorTest {
     }
 
     @Test
-    fun `blockquotes require space after gt and suppress nested headings or lists`() {
+    fun `blockquotes require space after gt and hold headings and lists`() {
         assertNull(MarkdownProcessor.process(">5 is not a quote", cursorPosition = 0))
 
+        // Upstream showed a heading or a list in a quote as it is written. They are a
+        // heading and a list there in Markdown, and are drawn as such now.
         val multi = MarkdownProcessor.process("> line 1\n> # heading\n> - bullet", cursorPosition = 0)
         assertNotNull(multi)
-        assertEquals("> line 1\n> # heading\n> - bullet", multi.cleanText)
+        assertEquals("> line 1\n> heading\n> - bullet", multi.cleanText)
         assertEquals(3, multi.newSpans.count { it.style == MarkupStyle.Blockquote })
-        assertEquals(0, multi.newSpans.count { it.style == MarkupStyle.H1 })
-        assertEquals(0, multi.newSpans.count { it.style == MarkupStyle.BulletList })
+        assertEquals(listOf(11 to 18), multi.newSpans.filter { it.style == MarkupStyle.H1 }.map { it.start to it.end })
+        assertEquals(listOf(21 to 29), multi.newSpans.filter { it.style == MarkupStyle.BulletList }.map { it.start to it.end })
     }
 
     @Test
     fun `lists, checkboxes, unicode bullets, and paren ordered lists adhere to invariants`() {
-        val text = "• Unicode\n  - [x] Done\n    continued\n1) Paren ignored\n1. Dot ordered"
+        // Upstream ignored `1)`; it is a numbered list in Markdown, and is one here now.
+        val text = "• Unicode\n  - [x] Done\n    continued\n1) Paren ordered\n1. Dot ordered"
         val res = MarkdownProcessor.process(text, cursorPosition = 0)
         assertNotNull(res)
         assertEquals(text, res.cleanText)
         assertEquals(1, res.newSpans.count { it.style == MarkupStyle.BulletList && it.start == 0 && it.end == 9 })
         assertEquals(1, res.newSpans.count { it.style == MarkupStyle.CheckboxChecked && it.start == 12 && it.end == 22 })
+        assertEquals(1, res.newSpans.count { it.style == MarkupStyle.OrderedList && it.start == 37 && it.end == 53 })
         assertEquals(1, res.newSpans.count { it.style == MarkupStyle.OrderedList && it.start == 54 })
-        assertEquals(1, res.newSpans.count { it.style == MarkupStyle.OrderedList })
+        assertEquals(2, res.newSpans.count { it.style == MarkupStyle.OrderedList })
     }
 
     @Test

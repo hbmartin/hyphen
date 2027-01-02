@@ -191,6 +191,11 @@ internal fun processMarkdownInput(
     val previousText = state.textFieldState.text
     val newText = buffer.asCharSequence()
 
+    // A move of the caret, not an edit: it does not go into a table drawn as a grid.
+    if (state.tablesAreGrids && buffer.changes.changeCount == 0) {
+        TableGrids.stepOver(newText, state.spans, state.selection, buffer.selection)?.let { buffer.selection = it }
+    }
+
     val cursorBefore = state.selection.start
     
     // Check if a single character was deleted (Backspace)
@@ -238,16 +243,18 @@ internal fun processMarkdownInput(
                     buffer.replace(contentStart, contentStart + 1, "")
                 }
             }
-        } else if ((state.isStyleAt(contentStart, MarkupStyle.CheckboxUnchecked) ||
-                state.isStyleAt(contentStart, MarkupStyle.CheckboxChecked)) &&
-            cursorBefore == contentStart + 6
+        } else if (state.isStyleAt(contentStart, MarkupStyle.CheckboxUnchecked) ||
+            state.isStyleAt(contentStart, MarkupStyle.CheckboxChecked)
         ) {
-            val prefixEnd = contentStart + 5
-            if (prefixEnd <= buffer.length) {
-                val prefix = buffer.asCharSequence().substring(contentStart, prefixEnd)
-                if (prefix == "- [ ]" || prefix == "* [ ]" || prefix == "- [x]" || prefix == "* [x]" || prefix == "- [X]" || prefix == "* [X]") {
-                    buffer.replace(contentStart, prefixEnd, "")
-                }
+            // Backspace right after the checkbox took the space that ends the prefix. The
+            // rest of the prefix goes with it: the whole of it for a bullet, and the
+            // checkbox alone for a numbered item, which stays a numbered item.
+            val lineEnd = BlockStyleManager.lineEndAt(previousText, contentStart)
+            val item = BlockStyleManager.listPrefix(previousText, contentStart, lineEnd)
+            if (item != null && item.hasCheckbox && cursorBefore == contentStart + item.length) {
+                val from = if (item.ordered) contentStart + item.markerPrefixLength else contentStart
+                val to = contentStart + item.length - 1
+                if (from < to && to <= buffer.length) buffer.replace(from, to, "")
             }
         }
     }

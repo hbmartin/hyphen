@@ -33,8 +33,21 @@ class TrySections {
             val script = fields.getOrElse(2) { "" }.split(';').map { it.trim() }.filter { it.isNotEmpty() }.map { EditScript.decode(it) }
             out.append("== size $size ${EditScript.quote(source)}\n")
             out.append(CorpusRunner.guarded { trace(source, script, size) }.getOrElse { "threw ${it.stackTraceToString().lineSequence().take(14).joinToString("\n")}\n" })
-            val difference = CorpusRunner.guarded { SectionModel.firstDifference(source, script, size) }
-            out.append(difference.fold({ if (it == null) "no difference\n" else "$it\n" }, { "the model threw $it\n" }))
+            val outcome = CorpusRunner.guarded { SectionModel.run(source, script, size) }
+            out.append(
+                outcome.fold(
+                    {
+                        val compared = "${it.comparedSteps} of ${script.count { edit -> edit != Edit.Undo && edit != Edit.Redo }} edits compared"
+                        when {
+                            it.difference != null -> "${it.difference}\n"
+                            // The whole note stopped reopening as shown: nothing after that was compared.
+                            it.modelLost -> "not compared to the end: the whole note is no model here ($compared)\n"
+                            else -> "no difference ($compared)\n"
+                        }
+                    },
+                    { "the model threw $it\n" },
+                ),
+            )
         }
         CorpusRunner.report("try-sections.txt", out.toString())
     }

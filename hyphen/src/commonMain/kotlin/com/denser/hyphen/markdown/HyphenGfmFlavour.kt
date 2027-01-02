@@ -2,6 +2,7 @@ package com.denser.hyphen.markdown
 
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.flavours.commonmark.CommonMarkMarkerProcessor
+import org.intellij.markdown.flavours.gfm.GFMElementTypes
 import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.flavours.gfm.GFMTokenTypes
 import org.intellij.markdown.flavours.gfm.HighlightDelimiterParser
@@ -18,13 +19,16 @@ import org.intellij.markdown.parser.markerblocks.MarkerBlockProvider
 import org.intellij.markdown.parser.markerblocks.providers.CodeBlockProvider
 import org.intellij.markdown.parser.markerblocks.providers.SetextHeaderProvider
 import org.intellij.markdown.parser.sequentialparsers.EmphasisLikeParser
+import org.intellij.markdown.parser.sequentialparsers.DelimiterParser
 import org.intellij.markdown.parser.sequentialparsers.SequentialParser
+import org.intellij.markdown.parser.sequentialparsers.TokensCache
 import org.intellij.markdown.parser.sequentialparsers.SequentialParserManager
 import org.intellij.markdown.parser.sequentialparsers.impl.AutolinkParser
 import org.intellij.markdown.parser.sequentialparsers.impl.BacktickParser
 import org.intellij.markdown.parser.sequentialparsers.impl.EmphStrongDelimiterParser
 import org.intellij.markdown.parser.sequentialparsers.impl.ImageParser
 import org.intellij.markdown.parser.sequentialparsers.impl.InlineLinkParser
+import org.intellij.markdown.parser.sequentialparsers.impl.MathParser
 import org.intellij.markdown.parser.sequentialparsers.impl.ReferenceLinkParser
 
 internal class HyphenGfmFlavour : GFMFlavourDescriptor(
@@ -40,16 +44,97 @@ internal class HyphenGfmFlavour : GFMFlavourDescriptor(
     override val sequentialParserManager: SequentialParserManager = object : SequentialParserManager() {
         override fun getParserSequence(): List<SequentialParser> = listOf(
             BacktickParser(),
+            // Math before emphasis: the stars and underscores of `$a*b*c$` and `$x_i$`
+            // are part of the formula, which is kept as it is written.
+            MathParser(),
             ImageParser(),
             InlineLinkParser(),
             ReferenceLinkParser(),
             AutolinkParser(listOf(MarkdownTokenTypes.AUTOLINK, GFMTokenTypes.GFM_AUTOLINK)),
             EmphasisLikeParser(
-                EmphStrongDelimiterParser(),
-                StrikeThroughDelimiterParser(),
-                HighlightDelimiterParser(),
+                ClosesAfterEscapedMarker(EmphStrongDelimiterParser()) { marker -> marker == '*' },
+                ClosesAfterEscapedMarker(WithFirstTilde(StrikeThroughDelimiterParser())) { true },
+                ClosesAfterEscapedMarker(HighlightDelimiterParser()) { true },
             ),
         )
+    }
+
+    /**
+     * The library's strikethrough parser, which never looks at the first marker of a
+     * paragraph: `~~two~~` is found from its second tilde, and `~one~` at the start of a
+     * paragraph is not found at all. This looks at that marker too.
+     */
+    private class WithFirstTilde(private val parser: DelimiterParser) : DelimiterParser() {
+        override fun scan(tokens: TokensCache, iterator: TokensCache.Iterator, delimiters: MutableList<Info>): Int =
+            parser.scan(tokens, iterator, delimiters)
+
+        override fun process(
+            tokens: TokensCache,
+            iterator: TokensCache.Iterator,
+            delimiters: MutableList<Info>,
+            result: SequentialParser.ParsingResultBuilder,
+        ) {
+            parser.process(tokens, iterator, delimiters, result)
+            val first = delimiters.firstOrNull() ?: return
+            if (first.tokenType != GFMTokenTypes.TILDE || first.closerIndex == -1) return
+            // Already part of a pair of tildes found from the second one.
+            val second = delimiters.getOrNull(1)
+            if (second != null && second.tokenType == GFMTokenTypes.TILDE && second.closerIndex != -1 &&
+                EmphStrongDelimiterParser.areAdjacentSameMarkers(delimiters, 1, second.closerIndex)
+            ) {
+                return
+            }
+            val closer = delimiters[first.closerIndex]
+            result.withNode(SequentialParser.Node(first.position..closer.position + 1, GFMElementTypes.STRIKETHROUGH))
+        }
+    }
+
+    /**
+     * A delimiter parser with one rule of the library put right.
+     *
+     * The library does not let a run of markers close a style when the character before
+     * the run is the marker's own character. Markers that touch are one run, so that
+     * character can only be one written with a backslash, and it is text: `**b\***` is
+     * bold `b*`. The library read no bold in it at all, in a file and in what this editor
+     * saves for a star typed at the end of bold text. Once the library has looked at such
+     * a run, whether it opens and closes is worked out again by the rules of the
+     * specification.
+     *
+     * @param splitsWords True for a marker that also works inside a word (`*`, not `_`).
+     */
+    private class ClosesAfterEscapedMarker(
+        private val parser: DelimiterParser,
+        private val splitsWords: (marker: Char) -> Boolean,
+    ) : DelimiterParser() {
+        override fun scan(tokens: TokensCache, iterator: TokensCache.Iterator, delimiters: MutableList<Info>): Int {
+            val first = delimiters.size
+            val steps = parser.scan(tokens, iterator, delimiters)
+            if (steps == 0 || delimiters.size == first) return steps
+            val marker = getType(iterator)
+            // Only a run right after its own character, where that character is no marker.
+            if (iterator.charLookup(-1) != marker || iterator.rawLookup(-1) == iterator.type) return steps
+
+            var last = iterator
+            repeat(steps - 1) { last = last.advance() }
+            val leftFlanking = parser.isLeftFlankingRun(iterator, last)
+            val rightFlanking = !parser.isWhitespace(iterator, -1) &&
+                (!parser.isPunctuation(iterator, -1) || parser.isWhitespace(last, 1) || parser.isPunctuation(last, 1))
+            val splits = splitsWords(marker)
+            val canOpen = leftFlanking && (splits || !rightFlanking || parser.isPunctuation(iterator, -1))
+            val canClose = rightFlanking && (splits || !leftFlanking || parser.isPunctuation(last, 1))
+            for (index in first until delimiters.size) {
+                delimiters[index].canOpen = canOpen
+                delimiters[index].canClose = canClose
+            }
+            return steps
+        }
+
+        override fun process(
+            tokens: TokensCache,
+            iterator: TokensCache.Iterator,
+            delimiters: MutableList<Info>,
+            result: SequentialParser.ParsingResultBuilder,
+        ) = parser.process(tokens, iterator, delimiters, result)
     }
 
     private class HyphenMarkerProcessor(

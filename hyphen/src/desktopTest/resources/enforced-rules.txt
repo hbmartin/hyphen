@@ -6,7 +6,7 @@
 
 NoThrow                # rule 1: gate 1
 RawBlocksCurrent       # rule 5: gate 1
-OpenSaveIdentical      # rule 2
+OpenSaveIdentical      # rule 2: what the note saves as before the first edit
 SaveReopenSaveStable   # rule 3
 UndoRedoExact          # rule 7
 

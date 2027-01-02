@@ -2,6 +2,7 @@ package com.denser.hyphen.corpus
 
 import com.denser.hyphen.testing.SaveMode
 import org.junit.jupiter.api.Assumptions.assumeFalse
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -13,28 +14,29 @@ class CorpusTest {
 
     /** The 728 examples of the GFM specification: the set the gates are counted on. */
     @Test
-    fun tierA_gfmSpecification() = openSave("tier-a", listOf("gfm-spec", "gfm-extensions", "gfm-regression"), combinedAs = "GFM specification")
+    fun tierA_gfmSpecification() = openSave("A", "tier-a", listOf("gfm-spec", "gfm-extensions", "gfm-regression"), combinedAs = "GFM specification")
 
     @Test
     fun tierA_otherCmarkGfmFiles() = openSave(
+        "A-extra",
         "tier-a-extra",
         listOf("gfm-smart-punct", "gfm-full-info-string", "gfm-table-style-attributes", "gfm-afl-seed"),
     )
 
     /** One typed letter per line of each of the 728: the edit must stay in its block. */
     @Test
-    fun tierA_editsStayInTheirBlock() = blockEdits("tier-a-block-edits", listOf("gfm-spec", "gfm-extensions", "gfm-regression"))
+    fun tierA_editsStayInTheirBlock() = blockEdits("A", "tier-a-block-edits", listOf("gfm-spec", "gfm-extensions", "gfm-regression"))
 
     /** The test suites of ten other Markdown parsers, as collected by mdastic. */
     @Test
-    fun tierB_otherParsersTestSuites() = openSave("tier-b", listOf("mdastic"), byGroup = true)
+    fun tierB_otherParsersTestSuites() = openSave("B", "tier-b", listOf("mdastic"), byGroup = true)
 
     /** The Markdific compatibility document, whole and section by section. */
     @Test
-    fun tierC_compatibilityDocument() = openSave("tier-c", listOf("markdific"))
+    fun tierC_compatibilityDocument() = openSave("C", "tier-c", listOf("markdific"))
 
     @Test
-    fun tierC_editsStayInTheirBlock() = blockEdits("tier-c-block-edits", listOf("markdific"))
+    fun tierC_editsStayInTheirBlock() = blockEdits("C", "tier-c-block-edits", listOf("markdific"))
 
     /**
      * Real public documents: book chapters, design documents, documentation sites with
@@ -44,7 +46,7 @@ class CorpusTest {
      */
     @Test
     fun tierF_realDocuments() {
-        assumeFalse(Corpus.skipped, "the corpus was left out with -Pcorpus.offline=skip")
+        assumeFetched("F")
         val all = Corpus.suites("real-").flatMap { Corpus.load(it) }
         assertTrue(all.isNotEmpty(), "tier F was not fetched")
         val everything = System.getProperty("hyphen.realDocs") == "all"
@@ -106,8 +108,14 @@ class CorpusTest {
         CorpusRunner.report("manual-tiers.txt", report.toString())
     }
 
-    private fun openSave(name: String, suites: List<String>, combinedAs: String? = null, byGroup: Boolean = false) {
+    /** Leaves a test out when the corpus, or the [tier] it reads, was not fetched on purpose. */
+    private fun assumeFetched(tier: String) {
         assumeFalse(Corpus.skipped, "the corpus was left out with -Pcorpus.offline=skip")
+        assumeTrue(Corpus.fetched(tier), "tier $tier was left out with -Pcorpus.tiers")
+    }
+
+    private fun openSave(tier: String, name: String, suites: List<String>, combinedAs: String? = null, byGroup: Boolean = false) {
+        assumeFetched(tier)
         val findings = mutableListOf<Finding>()
         val ran = mutableSetOf<String>()
         val report = StringBuilder()
@@ -146,8 +154,8 @@ class CorpusTest {
         Ratchet(name).verify(findings, ran)
     }
 
-    private fun blockEdits(name: String, suites: List<String>) {
-        assumeFalse(Corpus.skipped, "the corpus was left out with -Pcorpus.offline=skip")
+    private fun blockEdits(tier: String, name: String, suites: List<String>) {
+        assumeFetched(tier)
         val cases = suites.flatMap { Corpus.load(it) }
         val findings = mutableListOf<Finding>()
         val ran = mutableSetOf<String>()

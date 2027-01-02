@@ -28,6 +28,7 @@ import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.model.SpanInputDevice
 import com.denser.hyphen.model.SpanTrigger
 import com.denser.hyphen.model.TriggerState
+import com.denser.hyphen.state.BlockStyleManager
 import com.denser.hyphen.state.HyphenTextState
 import com.denser.hyphen.ui.LocalHyphenRawClipboard
 import com.denser.hyphen.ui.checkbox.InlineCheckbox
@@ -44,6 +45,7 @@ import com.denser.hyphen.ui.interaction.createSpanScope
 import com.denser.hyphen.ui.link.LinkDropdown
 import com.denser.hyphen.ui.style.CheckboxStyle
 import com.denser.hyphen.ui.style.CodeStyles
+import com.denser.hyphen.ui.style.HyphenStyleConfig
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -65,6 +67,8 @@ internal fun InlineContentHost(
     showDefaultSuggestionsPopup: Boolean,
     textStyle: TextStyle,
     modifier: Modifier = Modifier,
+    styleConfig: HyphenStyleConfig = HyphenStyleConfig(code = codeStyle),
+    requestFocus: () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
@@ -356,6 +360,20 @@ internal fun InlineContentHost(
         )
     }
 
+    val showTableGrids = styleConfig.tables.showGrid && !isSingleLine
+    val tablePages = remember(state) { mutableStateMapOf<Int, Int>() }
+    val revealedTables by remember(state, showTableGrids) {
+        derivedStateOf {
+            if (!showTableGrids) emptySet() else computeRevealState(
+                state = state,
+                showLanguagePicker = false,
+                isSingleLine = false,
+                includeHorizontalRules = false,
+                includeTables = true,
+            ).revealedTables
+        }
+    }
+
     SubcomposeLayout(
         modifier = modifier
             .onGloballyPositioned { hostCoordinates = it }
@@ -440,6 +458,27 @@ internal fun InlineContentHost(
                 readOnly = readOnly,
                 isLineVisible = ::isLineVisible,
                 onCopyText = onCopyText,
+            )
+        } else emptyList()
+
+        val tableSlots = if (showTableGrids && layoutResult != null && visualIndex != null) {
+            subcomposeTableGrids(
+                state = state,
+                layoutResult = layoutResult,
+                visualIndex = visualIndex,
+                tables = painterHolder.tables,
+                config = styleConfig,
+                textStyle = textStyle,
+                revealed = revealedTables,
+                pages = tablePages,
+                scrollY = measureScrollY,
+                viewportHeight = vpHeight,
+                cullVertically = cullVertically,
+                enabled = enabled,
+                onShowSource = { tableStart ->
+                    requestFocus()
+                    state.moveCaretTo(tableStart)
+                },
             )
         } else emptyList()
 
@@ -539,7 +578,9 @@ internal fun InlineContentHost(
 
                 checkboxPlaceables?.forEach { (span, placeable) ->
                     if (textLen == 0) return@forEach
-                    val transformedIndex = visualIndex.toVisual(span.start).coerceIn(0, textLen - 1)
+                    // After the number, for a numbered task item; else where the item starts.
+                    val slotStart = BlockStyleManager.checkboxSlotStart(state.textFieldState.text, span.start, span.end)
+                    val transformedIndex = visualIndex.toVisual(slotStart).coerceIn(0, textLen - 1)
                     val boundingBox = layoutResult.getBoundingBox(transformedIndex)
                     val isRtlPara = layoutResult.getParagraphDirection(transformedIndex) == ResolvedTextDirection.Rtl
 
@@ -554,7 +595,11 @@ internal fun InlineContentHost(
                         (lineTop + lineBottom) / 2f
                     }
                     val cbX = if (isRtlPara) {
-                        (boundingBox.right - placeable.width).roundToInt().coerceAtLeast(0)
+                        // On desktop the places of the characters of a right-to-left line
+                        // are reported further right than the line is drawn, by the width
+                        // of what hangs at its end. The line's own right edge is exact.
+                        val shift = (reportedRightEdge(layoutResult, line) - layoutResult.getLineRight(line)).coerceAtLeast(0f)
+                        (boundingBox.right - shift - placeable.width).roundToInt().coerceAtLeast(0)
                     } else {
                         boundingBox.left.roundToInt().coerceAtLeast(0)
                     }
@@ -563,6 +608,9 @@ internal fun InlineContentHost(
                 }
 
                 for (slot in codeChromeSlots) {
+                    slot.placeable.place(slot.x - scrollX, slot.y - scrollY)
+                }
+                for (slot in tableSlots) {
                     slot.placeable.place(slot.x - scrollX, slot.y - scrollY)
                 }
 

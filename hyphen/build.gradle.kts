@@ -104,6 +104,8 @@ kotlin {
                 // The real text field, drawn off screen: replay, redraw counts, keystroke times.
                 implementation(libs.compose.ui.test)
                 implementation(compose.desktop.currentOs)
+                // The notes the keystroke benchmark times, shared with the one on a device.
+                implementation(project(":sample:files"))
             }
         }
     }
@@ -141,6 +143,9 @@ val fetchCorpus = tasks.register<JavaExec>("fetchCorpus") {
     inputs.file(corpusLock)
     inputs.property("tiers", corpusTiers)
     outputs.dir(corpusDir)
+    // Tier G is the newest copy of the public fuzzing corpora, not a pinned one: asking
+    // for it means fetching it again.
+    outputs.upToDateWhen { "G" !in corpusTiers.get().split(',').map { it.trim() } }
     onlyIf { !corpusSkipped.get() }
 }
 
@@ -150,17 +155,23 @@ tasks.named<Test>("desktopTest") {
     maxHeapSize = "2g"
     systemProperty("hyphen.corpus.dir", corpusDir.get().asFile.absolutePath)
     systemProperty("hyphen.corpus.skip", corpusSkipped.get())
+    // The tests of a tier that was not asked for are left out, not failed.
+    systemProperty("hyphen.corpus.tiers", corpusTiers.get())
     systemProperty("hyphen.knownFailures.dir", knownFailuresDir.asFile.absolutePath)
     systemProperty("hyphen.fixtures.dir", layout.projectDirectory.dir("src/desktopTest/resources/fixtures").asFile.absolutePath)
     systemProperty("hyphen.regressions.dir", layout.projectDirectory.dir("src/desktopTest/resources/regressions").asFile.absolutePath)
     systemProperty("hyphen.recorded.dir", layout.projectDirectory.dir("src/desktopTest/resources/recorded").asFile.absolutePath)
+    systemProperty("hyphen.screenshots.dir", layout.projectDirectory.dir("src/desktopTest/resources/screenshots").asFile.absolutePath)
     systemProperty("hyphen.ratchet.update", ratchetUpdate.get())
     systemProperty("hyphen.reports.dir", layout.buildDirectory.dir("reports/hyphen").get().asFile.absolutePath)
     // Passed through when given: -Phyphen.seed, -Phyphen.rules, -Phyphen.property.seconds, ...
     providers.gradlePropertiesPrefixedBy("hyphen.").get().forEach { (name, value) -> systemProperty(name, value) }
     inputs.dir(knownFailuresDir)
     inputs.dir(layout.projectDirectory.dir("src/desktopTest/resources/recorded"))
+    inputs.dir(layout.projectDirectory.dir("src/desktopTest/resources/screenshots"))
     inputs.property("corpusSkipped", corpusSkipped)
+    // The tests read the fetched files by path, so a changed pin must run them again.
+    inputs.files(corpusDir).withPropertyName("fetchedCorpus").withPathSensitivity(PathSensitivity.RELATIVE)
     // Rewriting the known-failure lists is a side effect: never skip it as up to date.
     outputs.upToDateWhen { !ratchetUpdate.get() }
     testLogging {
@@ -305,7 +316,7 @@ dependencies {
 
 tasks.register<JavaExec>("mutationTest") {
     group = "verification"
-    description = "Runs PIT mutation testing over the markdown and state packages."
+    description = "Runs PIT mutation testing over the markdown, state and document packages."
     dependsOn("desktopTestClasses", fetchCorpus)
     classpath = pitest
     mainClass.set("org.pitest.mutationtest.commandline.MutationCoverageReport")
@@ -314,13 +325,14 @@ tasks.register<JavaExec>("mutationTest") {
     val mainClasses = kotlin.targets.getByName("desktop").compilations.getByName("main").output.classesDirs
     val reportDir = layout.buildDirectory.dir("reports/pitest")
     val targetClasses = providers.gradleProperty("mutation.classes")
-        .orElse("com.denser.hyphen.markdown.*,com.denser.hyphen.state.*")
+        .orElse("com.denser.hyphen.markdown.*,com.denser.hyphen.state.*,com.denser.hyphen.document.*")
     // "unit" is the hand-written tests. "checked" adds fixtures and saved failures, which
     // are quick. "all" adds the recorded behaviour of generated edits, which notices a
     // change but does not judge it. "corpus" also adds the GFM specification; it takes
     // over an hour, because PIT reruns every test that touches a changed line. The larger
     // corpus tiers and the random tests stay out: they are too slow or not repeatable.
-    val unitTests = "com.denser.hyphen.markdown.*,com.denser.hyphen.state.*,com.denser.hyphen.ui.*,com.denser.hyphen.testing.*"
+    val unitTests = "com.denser.hyphen.markdown.*,com.denser.hyphen.state.*,com.denser.hyphen.ui.*," +
+        "com.denser.hyphen.testing.*,com.denser.hyphen.document.*"
     val checkedTests = "$unitTests,com.denser.hyphen.fixtures.*"
     val allTests = "$checkedTests,com.denser.hyphen.recorded.*"
     val corpusTests = "$allTests,com.denser.hyphen.corpus.CorpusTest"
@@ -349,12 +361,21 @@ tasks.register<JavaExec>("mutationTest") {
                 "corpus" -> corpusTests
                 else -> allTests
             },
-            "--excludedTestClasses", "com.denser.hyphen.corpus.CorpusTest\$*",
+            // Of the tests for notes in sections only the unit tests: the model test is
+            // random and runs for a set time, the corpus test reads every input.
+            "--excludedTestClasses",
+            "com.denser.hyphen.corpus.CorpusTest\$*,com.denser.hyphen.document.SectionModelTest*," +
+                "com.denser.hyphen.document.SectionCorpusTest*,com.denser.hyphen.document.TrySections*",
             // Left out of the library code that is changed: mentions (not used by the
             // e-ink editor) and the Compose function that only remembers a state.
+            // The last line names the inline functions: Kotlin copies their code into each
+            // caller, where it is changed and checked as part of that caller, and keeps a
+            // copy of its own that no Kotlin code ever runs. Changes to that copy cannot
+            // be noticed by any test.
             "--excludedMethods",
             "tierB_*,tierC_*,tierF_*,manualTiers,describeWhatIsDrawn," +
-                "completeMention*,insertMention*,updateActiveTrigger*,dismissMention*,rememberHyphenTextState*",
+                "completeMention*,insertMention*,updateActiveTrigger*,dismissMention*,rememberHyphenTextState*," +
+                "forEachPiece,forEachTextCharIn,readMarkdown",
             "--sourceDirs", layout.projectDirectory.dir("src/commonMain/kotlin").asFile.absolutePath,
             "--classPath", desktopTestClasspath.files.joinToString(","),
             "--mutableCodePaths", mainClasses.files.joinToString(","),

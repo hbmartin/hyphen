@@ -1,0 +1,13 @@
+{
+  "id": "fault-43-a-quoted-line-that-stops-being-a-list-item-left-the-item-below-as-it-was",
+  "foundBy": "a recorded editing case, looked at while math was added (batch 3, case 59)",
+  "rule": "MatchesFreshLoad",
+  "kind": "save",
+  "note": "An empty list item cannot start a list right under a paragraph. Below `> - a` the line `- ` is an item of its own; once a letter typed after the dash makes the quoted line a paragraph, `- ` is a line of that paragraph. Only the quoted line was read again, so the editor still showed an item that a file does not have, and the list below it could not be written so that it read back. A line outside a quote that starts or stops being a list item has always had the lines after it read again; a quoted one now has too.",
+  "userReachable": "yes",
+  "source": "> - a\n- \n- c\n",
+  "expectedSave": "> -x a\n- \n- c\n",
+  "script": [
+    "insert 3 \"x\""
+  ]
+}

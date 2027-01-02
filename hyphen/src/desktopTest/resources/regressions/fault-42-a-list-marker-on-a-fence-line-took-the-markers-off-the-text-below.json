@@ -1,0 +1,13 @@
+{
+  "id": "fault-42-a-list-marker-on-a-fence-line-took-the-markers-off-the-text-below",
+  "foundBy": "a recorded editing case, looked at while math was added (batch 8, case 215)",
+  "rule": "EditStaysInBlock",
+  "kind": "save",
+  "note": "A list, task or quote marker put on the line that closes a code fence leaves the fence open, so everything below it is inside the fence. The styles of that text were dropped and its markers were not written back: `- __b__ c` was saved as `- b c`. When a fence is typed the text under it has been written as its source since fault 14; a marker put there by a toolbar button or by Tab now does the same.",
+  "userReachable": "yes",
+  "source": "```\na\n```\n\n- __b__ c\n",
+  "expectedSave": "```\na\n- [ ] ```\n\n- __b__ c\n",
+  "script": [
+    "style 6 8 Checkbox"
+  ]
+}

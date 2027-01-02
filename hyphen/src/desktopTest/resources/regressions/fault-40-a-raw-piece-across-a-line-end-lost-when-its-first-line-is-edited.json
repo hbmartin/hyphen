@@ -1,0 +1,13 @@
+{
+  "id": "fault-40-a-raw-piece-across-a-line-end-lost-when-its-first-line-is-edited",
+  "foundBy": "reading a recorded editing case while lists and headings in quotes were added",
+  "rule": "MatchesFreshLoad",
+  "kind": "styles",
+  "note": "`[[fi` and `le]]` on two lines are one raw piece, shown as the file has it. A letter typed on its first line made the editor read that line again, and only that line: the piece, which can only be found by reading both lines, was dropped and its text shown as ordinary text until the next whole read. The save was the same either way. An edit on a line that a raw piece starts or ends on, while the piece has more lines, now reads the whole note again.",
+  "userReachable": "yes",
+  "source": "a [[fi\nle]] b\n",
+  "expectedSave": "xa [[fi\nle]] b\n",
+  "script": [
+    "insert 0 \"x\""
+  ]
+}

@@ -1,5 +1,7 @@
 package com.denser.hyphen.ui.internal
 
+import com.denser.hyphen.markdown.Alerts
+import com.denser.hyphen.model.AlertRange
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.model.StyleSets
@@ -17,13 +19,80 @@ internal data class VisualEdit(
         get() = start == end && (replacement == "\u200B" || replacement == "\u200E")
 }
 
+/**
+ * Remembers the visual edits of the text last shown.
+ *
+ * The field asks how its text is to be shown whenever anything about it changes, the
+ * place of the caret included. With the same text and the same styles the answer is the
+ * same, so it is worked out once and kept until one of them changes.
+ */
+internal class VisualEditCache {
+    private var text: CharSequence? = null
+    private var spansVersion = -1
+    private var bulletMarker: Char? = null
+    private var alertIcons = false
+
+    var edits: List<VisualEdit> = emptyList()
+        private set
+
+    /** The alerts of the text last shown. */
+    var alerts: List<AlertRange> = emptyList()
+        private set
+    var index: VisualTransform.VisualOffsetIndex = VisualTransform.VisualOffsetIndex(emptyList())
+        private set
+
+    /** How often the edits were worked out: for tests. */
+    var builds: Int = 0
+        private set
+
+    /**
+     * Makes [edits] and [index] those of [text] with [spans]. [text] must not change
+     * afterwards: the text field hands out such a copy. [spansVersion] must change whenever
+     * [spans] do. With [alertIcons] the first line of an alert gets room for its icon.
+     */
+    fun update(
+        text: CharSequence,
+        spans: List<MarkupStyleRange>,
+        spansVersion: Int,
+        bulletMarker: Char?,
+        alertIcons: Boolean = false,
+    ) {
+        val known = this.text
+        if (known != null && this.spansVersion == spansVersion && this.bulletMarker == bulletMarker &&
+            this.alertIcons == alertIcons && (known === text || known.contentEquals(text))
+        ) {
+            return
+        }
+        alerts = Alerts.find(text, spans)
+        edits = VisualTransform.buildEdits(text, spans, bulletMarker, if (alertIcons) alerts else emptyList())
+        index = VisualTransform.VisualOffsetIndex(edits)
+        this.text = text
+        this.spansVersion = spansVersion
+        this.bulletMarker = bulletMarker
+        this.alertIcons = alertIcons
+        builds++
+    }
+}
+
 internal object VisualTransform {
 
+    /**
+     * What is shown in the place of the `>` of an alert's first line when its icon is drawn:
+     * one space, which the icon is drawn over. It is as long as what any other quote line
+     * shows there, so a place in the text is the same place on screen with or without icons.
+     */
+    const val ALERT_ICON_SLOT = " "
+
+    /**
+     * The edits that turn [text] into what is shown. [iconAlerts] are the alerts whose first
+     * line gets room for an icon.
+     */
     fun buildEdits(
         text: CharSequence,
         spans: List<MarkupStyleRange>,
         bulletMarker: Char? = null,
-    ): List<VisualEdit> = withLineEndSpaces(text, buildSpanEdits(text, spans, bulletMarker))
+        iconAlerts: List<AlertRange> = emptyList(),
+    ): List<VisualEdit> = withLineEndSpaces(text, buildSpanEdits(text, spans, bulletMarker, iconAlerts))
 
     /**
      * Shows a space at the end of a line as a non-breaking space, so that it takes up room
@@ -71,6 +140,7 @@ internal object VisualTransform {
         text: CharSequence,
         spans: List<MarkupStyleRange>,
         bulletMarker: Char?,
+        iconAlerts: List<AlertRange>,
     ): List<VisualEdit> {
         if (spans.isEmpty()) return emptyList()
         var edits: MutableList<VisualEdit>? = null
@@ -88,16 +158,22 @@ internal object VisualTransform {
                 is MarkupStyle.BulletList -> if (bulletMarker != null) {
                     val markerPos = span.start + BlockStyleManager.leadingIndentLength(text, span.start, span.end)
                     val ch = text.getOrNull(markerPos)
-                    if (ch == '-' || ch == '*') {
+                    if (ch == '-' || ch == '*' || ch == '+') {
                         addEdit(VisualEdit(markerPos, markerPos + 1, bulletMarker.toString()))
                     }
                 }
-                is MarkupStyle.CheckboxUnchecked, is MarkupStyle.CheckboxChecked ->
-                    addEdit(VisualEdit(span.start, span.start + 6, "  "))
+                is MarkupStyle.CheckboxUnchecked, is MarkupStyle.CheckboxChecked -> {
+                    // Two spaces stand in for the checkbox, which is drawn over them. A
+                    // bullet is hidden with it; a number stays in front of it.
+                    val slotStart = BlockStyleManager.checkboxSlotStart(text, span.start, span.end)
+                    val prefixEnd = BlockStyleManager.checkboxPrefixEnd(text, span.start, span.end)
+                    if (prefixEnd > slotStart) addEdit(VisualEdit(slotStart, prefixEnd, "  "))
+                }
                 is MarkupStyle.Blockquote -> {
                     val next = text.getOrNull(span.start + 1)
                     val prefixLen = if (next == ' ') 2 else 1
-                    addEdit(VisualEdit(span.start, span.start + prefixLen, "\u200B"))
+                    val shown = if (iconAlerts.any { it.start == span.start }) ALERT_ICON_SLOT else "\u200B"
+                    addEdit(VisualEdit(span.start, span.start + prefixLen, shown))
                 }
                 is MarkupStyle.Mention -> {
                     val first = text.getOrNull(span.start)

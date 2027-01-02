@@ -55,6 +55,26 @@ class MarkdownCopyTest {
     }
 
     @Test
+    fun `a line that ends with a space is still rewritten to markdown`() {
+        val state = HyphenTextState("**bold** \nnext")
+        assertEquals("bold \nnext", state.text)
+
+        // The field shows the space at the end of the line as a non-breaking one, and
+        // copies what it shows.
+        assertEquals("bold\u00A0\nnext", copiedPlainText(state.text, state.spans, 0, state.text.length))
+        assertEquals("**bold** \nnext", rewrite(state, "bold\u00A0\nnext"))
+        assertEquals("**bold** \nnext", rewrite(state, "bold \nnext"))
+    }
+
+    @Test
+    fun `a non-breaking space of the file matches the copy`() {
+        val state = HyphenTextState("**a\u00A0b** c")
+
+        assertEquals("**a\u00A0b** c", rewrite(state, "a\u00A0b c"))
+        assertNull(rewrite(state, "a\u00A0b d"))
+    }
+
+    @Test
     fun `checkbox prefixes match the collapsed copy`() {
         val state = HyphenTextState("- [ ] todo\n- [x] done")
 

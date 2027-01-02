@@ -13,12 +13,14 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.denser.hyphen.model.AlertType
 import com.denser.hyphen.ui.code.CodeHighlighter
 
 @DslMarker
@@ -34,6 +36,10 @@ annotation class HyphenStylesDsl
  * @property cornerRadius Corner radius in text units.
  * @property horizontalPadding Extra horizontal outset beyond the span glyphs.
  * @property verticalPadding Extra vertical outset beyond the line box.
+ * @property borderColor Colour of a line drawn around the pill; unspecified draws none. With a
+ *   transparent [backgroundColor] the pill is an outline only, which suits a screen that shows
+ *   no grey.
+ * @property borderWidth Width of that line.
  */
 @Immutable
 data class PillStyle(
@@ -41,6 +47,8 @@ data class PillStyle(
     val cornerRadius: TextUnit = 4.sp,
     val horizontalPadding: TextUnit = 1.5.sp,
     val verticalPadding: TextUnit = 1.sp,
+    val borderColor: Color = Color.Unspecified,
+    val borderWidth: Dp = 1.dp,
 )
 
 /**
@@ -79,6 +87,10 @@ data class OrderedListStyle(
  * @property scale Scale multiplier applied to the checkbox widget relative to the editor font size.
  * @property content Optional custom composable replacing the default Material 3 checkbox inside
  *   the scroll-safe tap target.
+ * @property pressIndicator Whether a press on the default checkbox is shown by a circle that
+ *   fades in and out. Turn it off where every frame of an animation is a visible refresh, as
+ *   on e-ink: nothing is animated then, and a press changes the screen once, when the box
+ *   changes. With [content] supplied no circle is drawn, and nothing is animated either.
  */
 @Immutable
 data class CheckboxStyle(
@@ -87,7 +99,20 @@ data class CheckboxStyle(
     val colors: CheckboxColors? = null,
     val scale: Float = 0.85f,
     val content: (@Composable (checked: Boolean, enabled: Boolean) -> Unit)? = null,
-)
+    val pressIndicator: Boolean = true,
+) {
+    companion object {
+        /**
+         * A checkbox drawn as a square outline, with a tick when checked, in one [color]. It has
+         * no fill, no ripple and no animation: a press changes the screen once.
+         */
+        fun plain(color: Color = Color.Black): CheckboxStyle = CheckboxStyle(
+            scale = 1f,
+            content = { checked, enabled -> PlainCheckbox(checked, enabled, color) },
+            pressIndicator = false,
+        )
+    }
+}
 
 /**
  * Visual styles for inline Markdown formatting.
@@ -151,6 +176,9 @@ data class CodeChipStyle(
  * @property blockBackground Rounded card fill drawn behind fenced code blocks in multiline mode;
  *   set to [Color.Transparent] to disable the card background.
  * @property blockCornerRadius Corner radius of the fenced code card.
+ * @property blockBorderColor Colour of a line drawn around the fenced code card; unspecified
+ *   draws none. A card may have a border, a fill or both.
+ * @property blockBorderWidth Width of that line.
  * @property fenceMarkerColor Color used for revealed opening/closing fence lines (```` ```lang ```` / ```` ``` ````)
  *   and as the fallback content color for default header/footer chips.
  * @property showLanguagePicker Shows the default end-edge language picker and enables hiding closed fence
@@ -174,7 +202,14 @@ data class CodeStyles(
     val languages: List<String> = HyphenStyleConfig.DefaultCodeLanguages,
     val chipStyle: CodeChipStyle = CodeChipStyle(),
     val highlighter: CodeHighlighter? = null,
-)
+    val blockBorderColor: Color = Color.Unspecified,
+    val blockBorderWidth: Dp = 1.dp,
+) {
+    /** True when a fenced code block stands on a card: one with a fill, a border or both. */
+    internal val hasCard: Boolean
+        get() = blockBackground != Color.Transparent ||
+            (blockBorderColor != Color.Unspecified && blockBorderColor != Color.Transparent)
+}
 
 /**
  * Visual configuration for blockquotes.
@@ -197,6 +232,102 @@ data class BlockquoteStyle(
     val barCornerRadius: Dp = 2.dp,
     val backgroundColor: Color = Color.Gray.copy(alpha = 0.08f),
     val cornerRadius: Dp = 4.dp,
+)
+
+/**
+ * How one kind of GitHub alert is drawn.
+ *
+ * An alert is a quote, and is drawn as one: [BlockquoteStyle] gives its text style, bar and
+ * background. What is set here is added on top. The defaults use no colour, so the five
+ * kinds are told apart by their icon and by the marker line itself, which stays in the text.
+ *
+ * @property labelStyle Applied to the marker: `[!NOTE]`.
+ * @property iconColor Colour of the icon. [Color.Unspecified] uses the colour of the editor's text.
+ * @property barColor Colour of the bar. [Color.Unspecified] uses [BlockquoteStyle.barColor].
+ * @property barWidth Thickness of the bar. [Dp.Unspecified] uses [BlockquoteStyle.barWidth].
+ * @property backgroundColor Background of the alert. [Color.Unspecified] uses [BlockquoteStyle.backgroundColor].
+ */
+@Immutable
+data class AlertStyle(
+    val labelStyle: SpanStyle = SpanStyle(fontWeight = FontWeight.Bold),
+    val iconColor: Color = Color.Unspecified,
+    val barColor: Color = Color.Unspecified,
+    val barWidth: Dp = Dp.Unspecified,
+    val backgroundColor: Color = Color.Unspecified,
+)
+
+/**
+ * How GitHub alerts are drawn.
+ *
+ * @property default The style of every kind that [byType] does not name.
+ * @property byType Styles of single kinds, for a screen that can tell them apart by colour.
+ * @property showIcons Whether each alert has its icon drawn before the marker, in the place
+ *   of the `>` of its first line. The icons are drawn by the editor and need no font.
+ */
+@Immutable
+data class AlertStyles(
+    val default: AlertStyle = AlertStyle(),
+    val byType: Map<AlertType, AlertStyle> = emptyMap(),
+    val showIcons: Boolean = true,
+) {
+    /** The style [type] is drawn in. */
+    fun of(type: AlertType): AlertStyle = byType[type] ?: default
+}
+
+/**
+ * How tables are drawn.
+ *
+ * A table stays in the text as its source. With [showGrid] it is drawn as a grid over its
+ * source lines, one grid row for each line, and cannot be edited there: the caret steps
+ * over it. A button on the grid puts the caret into the table, which shows its source
+ * again for as long as the caret or the selection touches it.
+ *
+ * @property showGrid Whether a table is drawn as a grid. Without it a table is always shown as source.
+ * @property lineColor Colour of the grid lines. [Color.Unspecified] uses the colour of the editor's text.
+ * @property lineWidth Thickness of the grid lines. The rule under the header is twice as thick.
+ * @property headerStyle Applied to the text of the header row.
+ * @property cellPadding Room to the left and right of the text of a cell.
+ * @property maxColumnWidthFraction The widest a column gets, as a part of the editor's width.
+ *   Text that does not fit is cut off with an ellipsis; the source has all of it.
+ * @property controlColor Colour of the buttons on the grid. [Color.Unspecified] uses [lineColor].
+ * @property labels What the buttons on the grid are called, for screen readers.
+ */
+@Immutable
+data class TableStyle(
+    val showGrid: Boolean = true,
+    val lineColor: Color = Color.Unspecified,
+    val lineWidth: Dp = 1.dp,
+    val headerStyle: SpanStyle = SpanStyle(fontWeight = FontWeight.Bold),
+    val cellPadding: Dp = 6.dp,
+    val maxColumnWidthFraction: Float = 0.6f,
+    val controlColor: Color = Color.Unspecified,
+    val labels: TableLabels = TableLabels(),
+)
+
+/**
+ * The names of the buttons on a table's grid. They are read out, not drawn.
+ *
+ * @property showSource The button that puts the caret into the table, which shows its source.
+ * @property previousColumns The button that pages a wide table back towards its first column.
+ * @property nextColumns The button that pages a wide table on towards its last column.
+ */
+@Immutable
+data class TableLabels(
+    val showSource: String = "Edit table source",
+    val previousColumns: String = "Previous columns",
+    val nextColumns: String = "Next columns",
+)
+
+/**
+ * How footnotes are drawn. A footnote stays in the text as it is written: `[^1]`.
+ *
+ * @property reference Applied to a reference `[^1]` that has a definition: raised and small.
+ * @property definitionLabel Applied to the `[^1]` that starts a definition.
+ */
+@Immutable
+data class FootnoteStyle(
+    val reference: SpanStyle = SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 0.75.em),
+    val definitionLabel: SpanStyle = SpanStyle(fontWeight = FontWeight.Bold),
 )
 
 /**
@@ -329,6 +460,9 @@ data class HyphenThemeColors(
  * @property headings Styles for `H1`–`H6`.
  * @property code Inline code and fenced code block styling, chrome flags, and [CodeHighlighter].
  * @property blockquote Blockquote text, bar, and optional background highlight.
+ * @property alerts What a GitHub alert adds to a blockquote: its label and icon.
+ * @property footnotes Footnote references and the labels of their definitions.
+ * @property tables The grid a table is drawn as.
  * @property lists Bullet/ordered list and checkbox label styling.
  * @property divider Horizontal rule styling.
  * @property link Applied to [com.denser.hyphen.model.MarkupStyle.Link] spans.
@@ -346,6 +480,9 @@ data class HyphenStyleConfig(
     val link: SpanStyle = SpanStyle(textDecoration = TextDecoration.Underline),
     val mentions: MentionStyles = MentionStyles(),
     val indentSpaces: Int = 2,
+    val alerts: AlertStyles = AlertStyles(),
+    val footnotes: FootnoteStyle = FootnoteStyle(),
+    val tables: TableStyle = TableStyle(),
 ) {
     companion object {
         /** Default language list shown in [com.denser.hyphen.ui.code.CodeLanguagePicker]. */
@@ -394,6 +531,12 @@ data class HyphenStyleConfig(
                 mentions = MentionStyles(
                     default = SpanStyle(color = colors.mention, fontWeight = FontWeight.Medium),
                 ),
+                alerts = AlertStyles(
+                    default = AlertStyle(
+                        labelStyle = SpanStyle(fontWeight = FontWeight.Bold, color = colors.heading),
+                        iconColor = colors.heading,
+                    ),
+                ),
             )
             return if (overrides == null) base else HyphenStyleConfigBuilder(base).apply(overrides).build()
         }
@@ -405,6 +548,57 @@ data class HyphenStyleConfig(
         /** Returns the default dark-mode [HyphenStyleConfig] with optional DSL [overrides]. */
         fun dark(overrides: (HyphenStyleConfigBuilder.() -> Unit)? = null): HyphenStyleConfig =
             fromColors(HyphenThemeColors.Dark, overrides)
+
+        /**
+         * Styles for a screen that shows black and white only and is slow to change, such as
+         * e-ink, with optional DSL [overrides].
+         *
+         * Nothing depends on colour or on grey: links are underlined, inline code and highlighted
+         * text have an outline, a fenced code block has a border, a quote has a bar, a struck
+         * task keeps the text colour, and a checkbox is a drawn square without animation. Code
+         * blocks have no language picker and no copy button, so their fence lines are shown.
+         *
+         * Use it with `cursorBlink = false` on the editor and a text style in [ink]. Every colour
+         * here is [ink]; the page behind is the app's to draw.
+         */
+        fun eink(
+            ink: Color = Color.Black,
+            overrides: (HyphenStyleConfigBuilder.() -> Unit)? = null,
+        ): HyphenStyleConfig {
+            fun heading(size: TextUnit) = SpanStyle(fontSize = size, fontWeight = FontWeight.Bold)
+            val outline = PillStyle(backgroundColor = Color.Transparent, borderColor = ink, borderWidth = 1.dp)
+            val base = HyphenStyleConfig(
+                inline = InlineStyles(
+                    strikethrough = SpanStyle(textDecoration = TextDecoration.LineThrough),
+                    highlightPill = outline.copy(cornerRadius = 0.sp, borderWidth = 2.dp),
+                ),
+                headings = HeadingStyles(
+                    h1 = heading(1.4.em),
+                    h2 = heading(1.27.em),
+                    h3 = heading(1.13.em),
+                    h4 = heading(1.0.em),
+                    h5 = heading(1.0.em),
+                    h6 = heading(1.0.em),
+                ),
+                code = CodeStyles(
+                    inlinePill = outline,
+                    blockBackground = Color.Transparent,
+                    blockBorderColor = ink,
+                    fenceMarkerColor = ink,
+                    showLanguagePicker = false,
+                    showCopyButton = false,
+                    chipStyle = CodeChipStyle(borderColor = ink, borderWidth = 1.dp, contentColor = ink),
+                ),
+                blockquote = BlockquoteStyle(barColor = ink, backgroundColor = Color.Transparent),
+                lists = ListStyles(checkbox = CheckboxStyle.plain(ink)),
+                divider = DividerStyle(color = ink, revealedTextColor = ink),
+                link = SpanStyle(textDecoration = TextDecoration.Underline),
+                mentions = MentionStyles(default = SpanStyle(fontWeight = FontWeight.Bold)),
+                alerts = AlertStyles(default = AlertStyle(iconColor = ink, barColor = ink)),
+                tables = TableStyle(lineColor = ink, controlColor = ink),
+            )
+            return if (overrides == null) base else HyphenStyleConfigBuilder(base).apply(overrides).build()
+        }
 
         /** Returns [dark] or [light] based on [isSystemInDarkTheme], with optional DSL [overrides]. */
         @Composable
@@ -426,8 +620,11 @@ class HyphenStyleConfigBuilder internal constructor(base: HyphenStyleConfig) {
     var link: SpanStyle = base.link
     var mentions: MentionStyles = base.mentions
     var indentSpaces: Int = base.indentSpaces
+    var alerts: AlertStyles = base.alerts
+    var footnotes: FootnoteStyle = base.footnotes
+    var tables: TableStyle = base.tables
 
     internal fun build() = HyphenStyleConfig(
-        inline, headings, code, blockquote, lists, divider, link, mentions, indentSpaces,
+        inline, headings, code, blockquote, lists, divider, link, mentions, indentSpaces, alerts, footnotes, tables,
     )
 }

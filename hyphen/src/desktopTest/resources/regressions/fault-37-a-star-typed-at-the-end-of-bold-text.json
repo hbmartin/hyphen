@@ -1,0 +1,12 @@
+{
+  "id": "fault-37-a-star-typed-at-the-end-of-bold-text",
+  "foundBy": "trying cases around fault 36 by hand",
+  "rule": "MatchesFreshLoad",
+  "kind": "styles",
+  "note": "A star typed at the end of bold text is part of the bold text. It was saved as `**b***`, which is bold b followed by a star, and the save check refused the file. The right way to write it is `**b\\***`, but the parser library did not let markers close a style right after their own character, so that was read as no bold at all, in any file. The reader now works out such a run by the rules of the specification, and the writer's backslash is read back as written.",
+  "userReachable": "yes",
+  "source": "a **b** x\n",
+  "script": [
+    "insert 3 \"*\""
+  ]
+}
