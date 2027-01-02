@@ -6,6 +6,7 @@ import com.denser.hyphen.model.MarkupStyle
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
@@ -40,6 +41,12 @@ class EditsFlowTest {
             replace(at, at, text)
             selection = TextRange(at + text.length)
         }
+    }
+
+    @Test
+    fun theMarkdownFlowStartsWithTheNoteAsItWouldBeSaved() = runBlocking {
+        val state = HyphenTextState("Some __bold__ text.\n")
+        assertEquals("Some __bold__ text.\n", state.markdownFlow.first())
     }
 
     @Test
