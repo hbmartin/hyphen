@@ -10,7 +10,7 @@ What an app has to do around the library so that notes are never damaged and the
 | Page turns | `HyphenPaging`, `ScrollState.pageDown` (library) | `HyphenPagingTest`, `PagingFieldTest` |
 | Writing a file safely | `NoteFile` (`:sample:files`) | `InterruptedSaveTest`, `NoteFileTest` |
 | Opening and saving a note | `EinkNote`, `EinkSession` (`:sample:android`) | `EinkNoteTest`, `EinkSessionTest` |
-| The screen | `EinkEditorActivity`, `EinkEditorScreen` (`:sample:android`) | built in CI; not run on a device yet |
+| The screen | `EinkEditorActivity`, `EinkEditorScreen` (`:sample:android`) | `EinkEditorScreenTest` runs the activity on the JVM; not run on a device yet |
 | Keystroke time on a device | `:benchmark` | built in CI; to be run on the Boox |
 
 ## 1. Opening a file
@@ -230,7 +230,7 @@ adb shell am start -n com.denser.hyphen.sample/.android.eink.EinkEditorActivity 
 
 Notes are the `.md` files in `Android/data/com.denser.hyphen.sample/files/notes` on the device. Copy real notes there over USB. "Notes" on the page bar lists them. A long press on a link opens the link form.
 
-The screen has not been run on a device or an emulator: this build machine has neither. Its parts without Android in them are tested; the screen itself is only compiled.
+The screen has not been run on a device or an emulator: this build machine has neither. `EinkEditorScreenTest` starts the real activity on the JVM (Robolectric) with real files and checks that its parts work together: a note is shown without its markers, typing is saved after the pause and the line says "Edited" and then "Saved", leaving the screen saves at once, the page keys and buttons turn pages and a held key turns only one, a long press on a link opens the form and "Done" changes the file, a file that is not UTF-8 cannot be typed into and is left alone, the list opens another note, and a note for timing says when it is ready. That says nothing about how the panel looks or how fast it is.
 
 ## 8. What the app still has to decide
 

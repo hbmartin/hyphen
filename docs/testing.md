@@ -311,6 +311,7 @@ Times one keystroke in the real field at 10, 50 and 150 KB for styled, list-heav
 | `EditsFlowTest` | One signal for each change of text or style, none for a caret that moves | every pull request |
 | `InterruptedSaveTest`, `NoteFileTest` (`:sample:files`) | A save stopped before each of its steps leaves a whole old or whole new file; files changed by another program; exact bytes | every pull request |
 | `EinkNoteTest`, `EinkSessionTest` (`:sample:android`) | Real files opened and saved through the editor and the save guard; the order of two saves; the status line | every pull request |
+| `EinkEditorScreenTest` (`:sample:android`) | The sample's e-ink activity started on the JVM with Robolectric: typing and the save after a pause, the save on leaving, page keys, the link form, a file that cannot be saved, the list of notes | every pull request |
 
 `:benchmark` times a keystroke in the sample's e-ink screen on a device. It is built on every pull request and run by hand: see `docs/app-integration-guide.md`.
 
@@ -342,4 +343,4 @@ Everything a run learned is under `hyphen/build/reports/hyphen/`:
 
 - **Android keyboards.** Composing text, autocorrect and swipe typing are imitated by the `ime` edit, not run on a device.
 - **Pictures of every feature.** Stored pictures exist for lists, task lists, quotes, alerts, addresses, reference links and footnotes, raw pieces, math, struck text, code highlighting, tables (grid, paged, source) and the e-ink styles. Headings and inline styles alone have none.
-- **The device.** Nothing here runs on an e-ink screen. The e-ink screen of the sample is compiled and its parts without Android in them are tested; the screen itself has not been run.
+- **The device.** Nothing here runs on an e-ink screen. The e-ink screen of the sample is run on the JVM, which shows that its parts work together and nothing about the panel.
