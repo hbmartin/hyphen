@@ -210,7 +210,30 @@ PIT changes the compiled library one small step at a time and reports the change
 ./gradlew :hyphen:mutationTest -Pmutation.tests=unit '-Pmutation.classes=com.denser.hyphen.state.SpanManager*'
 ```
 
-It covers `markdown` and `state`, leaving out the mention scanners, which the e-ink editor does not use. By default the unit tests, fixtures and saved failures judge each change. `-Pmutation.tests=unit` uses the unit tests alone, and `-Pmutation.tests=corpus` adds the GFM specification, which takes over an hour. The report is `hyphen/build/reports/pitest/index.html`. The aim is 80% per file. Some changes are in code the Kotlin compiler adds, so survivors are read, not chased to zero.
+It covers `markdown` and `state`. Left out by name are the mention scanners and the mention functions of the state, which the e-ink editor does not use, and the Compose function that only remembers a state. The report is `hyphen/build/reports/pitest/index.html`. The aim is 80% per file. Some changes are in code the Kotlin compiler adds, so survivors are read, not chased to zero.
+
+Which tests get to notice a change:
+
+| `-Pmutation.tests=` | Tests | What the score says |
+| --- | --- | --- |
+| `unit` | the hand-written unit tests | |
+| `checked` | plus fixtures and saved failures | how many changes a test that judges the result catches |
+| `all` (default) | plus recorded behaviour | how many changes any test notices |
+| `corpus` | plus the GFM specification | takes over an hour |
+
+## Recorded behaviour
+
+`RecordedBehaviourTest` replays 3,000 generated cases from fixed seeds and compares what the editor does with short hashes in `hyphen/src/desktopTest/resources/recorded/`: the text, the caret, every style with the markers it came with, the saved file in both modes and the answer of the save check, after opening and after each edit.
+
+It does not say the behaviour is right. The rules, the fixtures and the unit tests do that. It says the behaviour is the same, which makes a change visible that stays consistent with itself: a style read a little differently, a caret one place over, another choice of marker on save.
+
+When it fails, the message shows three of the changed cases as they behave now. The full traces of the run are in `hyphen/build/reports/hyphen/recorded/`; run the test on the commit before and compare the files to see each difference. If the change is meant, record it:
+
+```bash
+./gradlew :hyphen:desktopTest --tests '*RecordedBehaviourTest*' -Pratchet.update=true
+```
+
+A commit that changes the lists should say why in its message. Undo and redo are left out of the scripts, because which edits share an undo step depends on the clock.
 
 ## Speed and redraws
 
