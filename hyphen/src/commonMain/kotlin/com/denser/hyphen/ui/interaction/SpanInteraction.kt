@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import com.denser.hyphen.markdown.RawRegions
 import com.denser.hyphen.markdown.isHorizontalRule
+import com.denser.hyphen.model.MarkdownTable
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.model.SpanInputDevice
@@ -438,7 +439,7 @@ internal fun classifyPassthrough(rawMarkdown: String): PassthroughKind {
         rawMarkdown.startsWith("[[") && rawMarkdown.endsWith("]]") && !rawMarkdown.contains('\n') -> PassthroughKind.WikiLink
         rawMarkdown.startsWith("---") && RawRegions.frontMatterEnd(rawMarkdown) == rawMarkdown.length -> PassthroughKind.FrontMatter
         trimmed.startsWith("```") || trimmed.startsWith("~~~") -> PassthroughKind.CodeFence
-        trimmed.startsWith("|") -> PassthroughKind.Table
+        trimmed.startsWith("|") || MarkdownTable.looksLikeOne(rawMarkdown) -> PassthroughKind.Table
         trimmed.startsWith("[![") -> PassthroughKind.BadgeLink
         trimmed.startsWith("![") -> PassthroughKind.Image
         trimmed.startsWith("<") -> PassthroughKind.HtmlBlock

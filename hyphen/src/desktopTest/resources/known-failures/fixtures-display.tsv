@@ -1,3 +1,2 @@
 # input	rule	mode	kind	hash	status	note
 # status is todo (a fault to fix) or accepted (looked at and agreed). See docs/testing.md.
-gfm/table-no-outer-pipes	Display	Normal	1-unmet	948f63898bf7	todo
