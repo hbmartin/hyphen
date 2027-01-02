@@ -1,0 +1,12 @@
+{
+  "id": "fault-33-clearing-part-of-a-link-whose-text-is-an-address",
+  "foundBy": "looking for more cases of fault 33",
+  "rule": "MatchesFreshLoad",
+  "kind": "styles",
+  "note": "Only the first ten characters of the link's text are cleared. They are `https://ex`, an address by themselves, and a file holding them opens with a link on them.",
+  "userReachable": "yes",
+  "source": "see [https://example.com](https://example.com) now\n",
+  "script": [
+    "clear 4 14"
+  ]
+}

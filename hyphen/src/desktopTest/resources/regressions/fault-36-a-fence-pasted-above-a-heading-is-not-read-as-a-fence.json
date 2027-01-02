@@ -1,0 +1,12 @@
+{
+  "id": "fault-36-a-fence-pasted-above-a-heading-is-not-read-as-a-fence",
+  "foundBy": "trying cases around fault 35 by hand",
+  "rule": "MatchesFreshLoad",
+  "kind": "text",
+  "note": "The same above a heading at the start of the note.",
+  "userReachable": "yes",
+  "source": "## Title\n\ntext\n",
+  "script": [
+    "insert 0 \"```\\n\""
+  ]
+}

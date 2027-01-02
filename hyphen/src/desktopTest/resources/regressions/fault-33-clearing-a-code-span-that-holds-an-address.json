@@ -1,0 +1,12 @@
+{
+  "id": "fault-33-clearing-a-code-span-that-holds-an-address",
+  "foundBy": "looking for more cases of fault 33",
+  "rule": "MatchesFreshLoad",
+  "kind": "styles",
+  "note": "Inside a code span an address is only text. With the code span cleared it is an address like any other, and the file opens with a link on it.",
+  "userReachable": "yes",
+  "source": "run `https://a.com/x` twice\n",
+  "script": [
+    "clear 4 19"
+  ]
+}

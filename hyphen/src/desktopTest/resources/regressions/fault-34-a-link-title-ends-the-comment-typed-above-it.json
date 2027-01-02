@@ -1,0 +1,12 @@
+{
+  "id": "fault-34-a-link-title-ends-the-comment-typed-above-it",
+  "foundBy": "review of pull request 3, checked by hand",
+  "rule": "MatchesFreshLoad",
+  "kind": "text",
+  "note": "Typing `<!--` above turns everything below into a comment, and the editor writes the styled text there back as its source. The title of the link is not on screen; written back it holds `-->`, which ends the comment on that line. The editor kept the line after it inside the comment and showed `**bold**` as source, while the file opens with that line in bold.",
+  "userReachable": "yes",
+  "source": "Intro\n\n[docs](https://example.com \"About -->\")\n**bold**\n",
+  "script": [
+    "insert 0 \"<!--\\n\""
+  ]
+}

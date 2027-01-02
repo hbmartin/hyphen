@@ -1,0 +1,12 @@
+{
+  "id": "fault-33-clearing-a-link-whose-text-is-an-address-leaves-the-address-a-link",
+  "foundBy": "review of pull request 3, checked by hand",
+  "rule": "MatchesFreshLoad",
+  "kind": "styles",
+  "note": "The link is written with brackets and its text is an address. Clearing the styles took the link off, and the file was saved as the address alone, which is a link again when the file is opened: the save check refused the file. An address is a link because of its text, so the cleared text keeps a link to that address.",
+  "userReachable": "yes",
+  "source": "[https://example.com](https://example.com \"Docs\")\n",
+  "script": [
+    "clear 0 19"
+  ]
+}

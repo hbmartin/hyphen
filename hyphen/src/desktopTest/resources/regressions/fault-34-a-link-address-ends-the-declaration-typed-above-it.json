@@ -1,0 +1,12 @@
+{
+  "id": "fault-34-a-link-address-ends-the-declaration-typed-above-it",
+  "foundBy": "looking for more cases of fault 34",
+  "rule": "MatchesFreshLoad",
+  "kind": "text",
+  "note": "`<!` before a capital letter starts a block that runs to the first line with `>`. No line on screen has one, but the source of the link has it in its title.",
+  "userReachable": "yes",
+  "source": "Intro\n[docs](https://example.com \"a > b\")\n**bold**\n",
+  "script": [
+    "insert 0 \"<!\""
+  ]
+}

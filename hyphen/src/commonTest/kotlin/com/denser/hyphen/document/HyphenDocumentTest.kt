@@ -298,6 +298,30 @@ class HyphenDocumentTest {
     }
 
     @Test
+    fun aLinkTitleThatEndsACommentEndsItWhenSectionsAreJoined() {
+        val source = "Intro\n\n[docs](https://example.com \"About -->\")\n**bold**\n"
+        val document = document(source)
+        assertEquals(2, document.sectionCount)
+        val whole = HyphenTextState(source)
+
+        // The first section becomes the start of a comment, which takes in the next one.
+        document.section(0).typeOver(0, 7, "<!--\n")
+        whole.typeOver(0, 7, "<!--\n")
+        document.settle(0)
+
+        val saved = "<!--\n[docs](https://example.com \"About -->\")\n**bold**\n"
+        assertEquals(saved, whole.toMarkdown())
+        assertEquals(saved, document.toMarkdown())
+        // The title is not on screen, and written back it ends the comment: the last line
+        // is bold text again, in the joined sections as in one long text.
+        assertEquals(HyphenTextState(saved).text, whole.text)
+        assertEquals(whole.text, document.plainText())
+        assertEquals(SaveCheck.Matches, whole.checkSave())
+        assertEquals(SaveCheck.Matches, document.checkSave())
+        assertValid(document)
+    }
+
+    @Test
     fun settleCutsASectionThatGrewLong() {
         val document = document("one\n\ntwo\n", size = 6)
         document.section(0).typeOver(3, 3, " and more\n\nnew paragraph")
