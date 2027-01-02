@@ -756,18 +756,19 @@ class HyphenTextState internal constructor(
         val savedSelection = buffer.selection
 
         if (buffer.asCharSequence().indexOf('\r') != -1) {
-            val cleanedText = normalizeLineEndings(buffer.asCharSequence().toString())
+            val withReturns = buffer.asCharSequence().toString()
+            val cleanedText = normalizeLineEndings(withReturns)
             buffer.replace(0, buffer.length, cleanedText)
+            // The caret stays after the same character: every pair of a carriage return
+            // and a line feed before it is one character now.
+            buffer.selection = TextRange(
+                offsetWithoutReturns(withReturns, savedSelection.start).coerceIn(0, buffer.length),
+                offsetWithoutReturns(withReturns, savedSelection.end).coerceIn(0, buffer.length),
+            )
             modified = true
         }
 
         if (modified) {
-            buffer.selection = savedSelection.let { sel ->
-                TextRange(
-                    sel.start.coerceIn(0, buffer.length),
-                    sel.end.coerceIn(0, buffer.length)
-                )
-            }
             newText = buffer.asCharSequence()
             rawLengthDifference = newText.length - previousText.length
             cursorPosition = buffer.selection.start
@@ -822,7 +823,7 @@ class HyphenTextState internal constructor(
         _cachedMarkdown = null
 
         val isPasting = rawLengthDifference > 1 || rawLengthDifference < -1 ||
-            replacesAcrossLines(previousText, newText)
+            isNotAtTheCaret(previousText, newText, cursorPosition, rawLengthDifference)
         val isWordBoundary = isNewlineInsertion || when {
             rawLengthDifference > 0 -> {
                 val editStart = (cursorPosition - rawLengthDifference).coerceAtLeast(0)
@@ -2701,22 +2702,42 @@ class HyphenTextState internal constructor(
     }
 
     /**
-     * True when the change from [old] to [new] took text out and put other text in its
-     * place, with a line end in either: lines were selected and typed or pasted over. What
-     * follows in [processInput] goes by the caret and the change in length, which say
-     * nothing of such a change when the two texts are about as long, so it is read like a
-     * paste.
+     * True when the change from [old] to [new] is not the one that [caret] and
+     * [difference] describe, and is not confined to the caret's line either.
+     *
+     * What follows in [processInput] goes by the caret and the change in length: text of
+     * that length was put in right before the caret, or taken out right at it. Text typed
+     * or pasted over a selection is neither. While it stays on the caret's line that does
+     * no harm, because the line is read again; when it takes in a line end, or lies on
+     * another line, the whole text is read again as for a paste.
      */
-    private fun replacesAcrossLines(old: CharSequence, new: CharSequence): Boolean {
+    private fun isNotAtTheCaret(old: CharSequence, new: CharSequence, caret: Int, difference: Int): Boolean {
         val shortest = minOf(old.length, new.length)
         var prefix = 0
         while (prefix < shortest && old[prefix] == new[prefix]) prefix++
         var suffix = 0
-        while (suffix < shortest - prefix && old[old.length - 1 - suffix] == new[new.length - 1 - suffix]) suffix++
-        val oldEnd = old.length - suffix
-        val newEnd = new.length - suffix
-        if (prefix == oldEnd || prefix == newEnd) return false
-        return containsChar(old, '\n', prefix, oldEnd) || containsChar(new, '\n', prefix, newEnd)
+        while (suffix < shortest && old[old.length - 1 - suffix] == new[new.length - 1 - suffix]) suffix++
+
+        val place = caret.coerceIn(0, new.length)
+        val start = if (difference > 0) place - difference else place
+        if (difference != 0 && prefix >= start && suffix >= new.length - place) return false
+
+        // The smallest stretch that differs.
+        val tail = minOf(suffix, shortest - prefix)
+        val oldEnd = old.length - tail
+        val newEnd = new.length - tail
+        if (containsChar(old, '\n', prefix, oldEnd) || containsChar(new, '\n', prefix, newEnd)) return true
+        return BlockStyleManager.lineStartAt(new, prefix) != BlockStyleManager.lineStartAt(new, place)
+    }
+
+    /** Where [offset] of [text] lies once every carriage return before a line feed is gone. */
+    private fun offsetWithoutReturns(text: String, offset: Int): Int {
+        var gone = 0
+        val end = offset.coerceIn(0, text.length)
+        for (i in 0 until end) {
+            if (text[i] == '\r' && i + 1 < text.length && text[i + 1] == '\n') gone++
+        }
+        return offset - gone
     }
 
     private fun containsChar(text: CharSequence, target: Char, start: Int, end: Int): Boolean {

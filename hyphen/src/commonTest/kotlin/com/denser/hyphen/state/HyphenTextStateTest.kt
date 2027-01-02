@@ -1455,4 +1455,27 @@ class HyphenTextStateTest {
         state.typeAt(4, "y")
         assertEquals(listOf(true, false), forces)
     }
+
+    @Test
+    fun `pasted Windows line ends leave the caret after the pasted text`() {
+        val state = HyphenTextState("ab")
+        state.typeAt(1, "x\r\ny\r\nz")
+
+        assertEquals("ax\ny\nzb", state.text)
+        assertEquals(TextRange(6), state.selection)
+    }
+
+    @Test
+    fun `text typed over a selection that spans lines is read as a whole`() {
+        val state = HyphenTextState("| a |\n| - |\n| c |\n\nz")
+        state.select(16, 18)
+        state.textFieldState.edit {
+            replace(16, 18, "\n\n")
+            selection = TextRange(18)
+            state.processInput(this)
+        }
+
+        assertEquals("| a |\n| - |\n| c \n\n\nz", state.text)
+        assertEquals("| a |\n| - |\n| c \n\n\nz", state.toMarkdown())
+    }
 }
